@@ -102,29 +102,30 @@ fun MoreScreen(
 
         SectionHeader("Money")
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            ListRow(Icons.Default.EventRepeat, Warning, "Bills & subscriptions",
+            val neutralTint = MaterialTheme.colorScheme.onSurfaceVariant
+            ListRow(Icons.Outlined.EventRepeat, neutralTint, "Bills & subscriptions",
                 if (bills.isEmpty()) "Add recurring payments and get reminders" else "${bills.size} active • ${formatRMExact(fixed)} / month",
                 onClick = onOpenBills)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Savings, Color(0xFFA78BFA), "Savings goals",
+            ListRow(Icons.Outlined.Savings, neutralTint, "Savings goals",
                 if (goals.isEmpty()) "Save towards something you want" else "${goals.size} goals • ${formatRMExact(saved)} saved",
                 onClick = onOpenGoals)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Category, Color(0xFF06B6D4), "Categories",
-                if (customCategoriesCount == 0) "Create your own custom categories, icons & colours"
+            ListRow(Icons.Outlined.Category, neutralTint, "Categories",
+                if (customCategoriesCount == 0) "Create custom categories, icons and colours"
                 else "$customCategoriesCount custom • ${DEFAULT_CATEGORIES.size} built-in",
                 onClick = onOpenCategories)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.VolunteerActivism, Info, "Tolong Beli claims",
+            ListRow(Icons.Outlined.VolunteerActivism, neutralTint, "Tolong Beli claims",
                 if (pendingClaimsCount == 0) "No pending claims" else "$pendingClaimsCount pending to collect",
                 onClick = onOpenClaims)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.DocumentScanner, MaterialTheme.colorScheme.primary, "Scan receipt or statement",
-                "On-device OCR or Gemini AI for PDFs", onClick = onOpenScan)
+            ListRow(Icons.Outlined.DocumentScanner, neutralTint, "Scan or import",
+                "Receipts, PDFs and statement text", onClick = onOpenScan)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ListRow(
-                Icons.Default.NotificationsActive,
-                Info,
+                Icons.Outlined.NotificationsActive,
+                neutralTint,
                 "Auto-capture notifications",
                 when {
                     pendingCapturesCount > 0 -> "$pendingCapturesCount pending to review"
@@ -137,9 +138,10 @@ fun MoreScreen(
 
         SectionHeader("Data")
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            ListRow(Icons.Default.IosShare, MaterialTheme.colorScheme.primary, "Export & backup", "PDF report, CSV, save or restore a backup", onClick = onOpenExport)
+            val neutralTint = MaterialTheme.colorScheme.onSurfaceVariant
+            ListRow(Icons.Outlined.IosShare, neutralTint, "Export & backup", "PDF report, CSV, save or restore a backup", onClick = onOpenExport)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Widgets, Info, "Home-screen widget", "Today's spend and budget left at a glance", onClick = {
+            ListRow(Icons.Outlined.Widgets, neutralTint, "Home-screen widget", "Today's spend and budget left at a glance", onClick = {
                 val mgr = AppWidgetManager.getInstance(context)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mgr.isRequestPinAppWidgetSupported) {
                     mgr.requestPinAppWidget(ComponentName(context, SpendWidgetProvider::class.java), null, null)
@@ -155,10 +157,6 @@ fun MoreScreen(
                 themeMode = themeMode,
                 onSelect = onSetThemeMode
             )
-        }
-
-        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            ListRow(Icons.Outlined.Settings, MaterialTheme.colorScheme.secondary, "Settings", "Budget, Gemini AI key, wallpaper, DuitNow, updates", onClick = onOpenSettings)
         }
 
         Text(
@@ -266,53 +264,6 @@ fun ThemeModeSelector(
                     }
                 }
             }
-        }
-    }
-}
-
-// -------------------------------------------------------------
-// Centre "+" action sheet
-// -------------------------------------------------------------
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AddActionSheet(
-    onDismiss: () -> Unit,
-    onAddExpense: () -> Unit,
-    onScan: () -> Unit,
-    onAddBill: () -> Unit,
-    onAddToGoal: () -> Unit
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero)) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.xl),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
-        ) {
-            Text("Quick add", style = MaterialTheme.typography.headlineSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                ActionTile(Icons.Default.Add, "Expense", "Log what you spent", MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { onDismiss(); onAddExpense() }
-                ActionTile(Icons.Default.DocumentScanner, "Scan", "Receipt or PDF", Info, Modifier.weight(1f)) { onDismiss(); onScan() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                ActionTile(Icons.Default.EventRepeat, "Bill", "Recurring payment", Warning, Modifier.weight(1f)) { onDismiss(); onAddBill() }
-                ActionTile(Icons.Default.Savings, "Goal", "Save money", Color(0xFFA78BFA), Modifier.weight(1f)) { onDismiss(); onAddToGoal() }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActionTile(icon: ImageVector, title: String, subtitle: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 112.dp),
-        shape = RoundedCornerShape(Radius.card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = appCardBorder()
-    ) {
-        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            IconBadge(icon, tint, size = 44.dp, iconSize = IconSize.lg)
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.ringgitwise.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,12 +9,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -21,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
 import com.ringgitwise.app.ui.theme.Danger
-import com.ringgitwise.app.ui.theme.Info
 import com.ringgitwise.app.ui.theme.Warning
 import java.util.Calendar
 
@@ -59,7 +60,8 @@ fun HomeScreen(
     onOpenActivity: () -> Unit,
     onOpenClaims: () -> Unit,
     pendingCapturesCount: Int = 0,
-    onOpenAutoCapture: () -> Unit = {}
+    onOpenAutoCapture: () -> Unit = {},
+    onEditTransaction: (Transaction) -> Unit = {}
 ) {
     val fraction = if (monthlyBudget > 0) (totalSpent / monthlyBudget).toFloat() else 0f
     val accent = budgetColor(fraction)
@@ -112,6 +114,9 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(onClick = onScan) {
+                    Icon(Icons.Outlined.DocumentScanner, contentDescription = "Scan receipt or statement", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(IconSize.md))
+                }
                 IconButton(onClick = onEditBudget) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit monthly budget", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(IconSize.md))
                 }
@@ -131,24 +136,15 @@ fun HomeScreen(
             }
         }
 
-        // ---------------- Quick actions ----------------
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            QuickTile(Icons.Default.Add, "Add", MaterialTheme.colorScheme.primary, Modifier.weight(1f), onAddExpense)
-            QuickTile(Icons.Default.DocumentScanner, "Scan", Info, Modifier.weight(1f), onScan)
-            QuickTile(Icons.Default.EventRepeat, "Bills", Warning, Modifier.weight(1f), onOpenBills)
-            QuickTile(Icons.Default.Savings, "Goals", Color(0xFFA78BFA), Modifier.weight(1f), onOpenGoals)
-        }
-
         // ---------------- Pending Auto-Captured Expenses ----------------
         if (pendingCapturesCount > 0) {
             AppCard(onClick = onOpenAutoCapture) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    IconBadge(Icons.Default.NotificationsActive, MaterialTheme.colorScheme.primary)
+                    IconBadge(Icons.Outlined.NotificationsActive)
                     Column(Modifier.weight(1f)) {
                         Text(
                             "$pendingCapturesCount auto-detected ${if (pendingCapturesCount == 1) "expense" else "expenses"} ready",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleSmall
                         )
                         Text(
                             "Tap to confirm or dismiss",
@@ -165,9 +161,9 @@ fun HomeScreen(
         if (pendingClaimsCount > 0) {
             AppCard(onClick = onOpenClaims) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    IconBadge(Icons.Default.VolunteerActivism, Info)
+                    IconBadge(Icons.Outlined.VolunteerActivism)
                     Column(Modifier.weight(1f)) {
-                        Text("${formatRMExact(pendingClaimsTotal)} to collect", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("${formatRMExact(pendingClaimsTotal)} to collect", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "$pendingClaimsCount Tolong Beli ${if (pendingClaimsCount == 1) "claim" else "claims"} pending",
                             style = MaterialTheme.typography.bodySmall,
@@ -184,8 +180,8 @@ fun HomeScreen(
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
             if (upcoming.isEmpty()) {
                 ListRow(
-                    icon = Icons.Default.EventRepeat,
-                    tint = Warning,
+                    icon = Icons.Outlined.EventRepeat,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     title = if (bills.isEmpty()) "Track your bills & subscriptions" else "All bills paid this period",
                     subtitle = if (bills.isEmpty()) "Get reminded before Netflix, phone or rent is due" else "Fixed costs: ${formatRMExact(fixedMonthly)} / month",
                     onClick = onOpenBills
@@ -198,7 +194,10 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.md)
                     ) {
-                        IconBadge(getCategoryIcon(bill.category), if (days < 0) Danger else Warning)
+                        IconBadge(
+                            icon = getCategoryIcon(bill.category),
+                            tint = if (days < 0) Danger else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Column(Modifier.weight(1f)) {
                             Text(bill.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -209,7 +208,7 @@ fun HomeScreen(
                         }
                         FilledTonalButton(
                             onClick = { onPayBill(bill) },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(Radius.button),
                             contentPadding = PaddingValues(horizontal = Space.lg),
                             modifier = Modifier.heightIn(min = 40.dp)
                         ) { Text("Paid") }
@@ -224,10 +223,10 @@ fun HomeScreen(
         if (goals.isEmpty()) {
             AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
                 ListRow(
-                    icon = Icons.Default.Savings,
-                    tint = Color(0xFFA78BFA),
+                    icon = Icons.Outlined.Savings,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     title = "Start a savings goal",
-                    subtitle = "New phone, raya trip, emergency fund...",
+                    subtitle = "New phone, raya trip, emergency fund",
                     onClick = onOpenGoals
                 )
             }
@@ -245,15 +244,15 @@ fun HomeScreen(
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
             if (recentTransactions.isEmpty()) {
                 EmptyState(
-                    icon = Icons.Default.ReceiptLong,
+                    icon = Icons.Outlined.ReceiptLong,
                     title = "No expenses yet",
-                    message = "Tap + to log your first expense or scan a receipt.",
+                    message = "Tap + to log your first expense or scan a receipt",
                     actionLabel = "Add expense",
                     onAction = onAddExpense
                 )
             } else {
                 recentTransactions.forEachIndexed { i, tx ->
-                    CompactTransactionRow(tx)
+                    CompactTransactionRow(tx = tx, onClick = { onEditTransaction(tx) })
                     if (i < recentTransactions.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
@@ -305,34 +304,14 @@ fun StatusPill(text: String, color: Color) {
 @Composable
 private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(Radius.chip),
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
         modifier = modifier
     ) {
         Column(Modifier.padding(horizontal = Space.md, vertical = Space.md)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun QuickTile(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 76.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainer),
-        border = appCardBorder()
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = Space.md),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconBadge(icon, tint, size = 36.dp, iconSize = IconSize.md)
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -365,13 +344,18 @@ fun GoalMiniCard(goal: SavingsGoal, onClick: () -> Unit) {
 }
 
 @Composable
-fun CompactTransactionRow(tx: Transaction) {
+fun CompactTransactionRow(tx: Transaction, onClick: () -> Unit = {}) {
     val color = CategoryRegistry.resolveColor(tx.category)
     val isCredit = tx.type == "credit"
     val cleanTitle = tx.title.replace(Regex("\\s+"), " ").trim().ifEmpty { tx.category }
     val cleanMethod = tx.method.replace(Regex("\\s+"), " ").trim()
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.sm),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.chip))
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.md)
     ) {
@@ -393,7 +377,7 @@ fun CompactTransactionRow(tx: Transaction) {
         Text(
             (if (isCredit) "+" else "-") + formatRMExact(tx.amount),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             softWrap = false,
             maxLines = 1,
             color = if (isCredit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface

@@ -115,6 +115,10 @@ fun adaptiveWarningColor(): Color =
     if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFBBF24) else Color(0xFFB45309)
 
 @Composable
+fun adaptiveSuccessColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF34D399) else Color(0xFF047857)
+
+@Composable
 fun glassCardBorder(): BorderStroke? {
     val isWp = LocalIsWallpaperActive.current
     return if (isWp) {
@@ -141,7 +145,7 @@ private enum class SubScreen(val title: String) {
     GOALS("Savings Goals"),
     CATEGORIES("Categories"),
     EXPORT("Export & Backup"),
-    SCAN("Scan & AI Assistant"),
+    SCAN("Scan & Import"),
     AUTO_CAPTURE("Auto-Capture Notifications"),
     SETTINGS("Settings")
 }
@@ -195,7 +199,6 @@ fun RinggitWiseApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var subScreen by remember { mutableStateOf(SubScreen.NONE) }
     var initialOpenGoalId by remember { mutableStateOf<String?>(null) }
-    var showAddMenuSheet by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
@@ -388,41 +391,35 @@ fun RinggitWiseApp(
                                 Box(
                                     modifier = Modifier
                                         .padding(start = 12.dp, end = 8.dp)
-                                        .size(40.dp)
+                                        .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                                         .clickable { subScreen = SubScreen.SETTINGS },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (avatarBitmap != null) {
                                         Image(
                                             bitmap = avatarBitmap.asImageBitmap(),
-                                            contentDescription = "Profile Avatar",
+                                            contentDescription = "Profile",
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize().clip(CircleShape)
                                         )
-                                    } else if (userProfileEmoji.isNotEmpty() && userProfileEmoji != "RM") {
-                                        Text(userProfileEmoji, fontSize = 18.sp)
                                     } else {
-                                        Text("RM", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("RM", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             },
                             title = {
-                                Column(modifier = Modifier.clickable { subScreen = SubScreen.SETTINGS }) {
-                                    Text(
-                                        text = timeGreeting,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "RinggitWise",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.3).sp
-                                    )
-                                }
+                                Text(
+                                    text = when (selectedTab) {
+                                        1 -> "Activity"
+                                        2 -> "Insights"
+                                        3 -> "More"
+                                        else -> "RinggitWise"
+                                    },
+                                    style = MaterialTheme.typography.titleLarge
+                                )
                             },
                             actions = {
                                 if (selectedTab != 3) {
@@ -496,7 +493,11 @@ fun RinggitWiseApp(
                         FintechBottomBar(
                             selectedTab = selectedTab,
                             onSelectTab = { selectedTab = it },
-                            onCenterAddClick = { showAddMenuSheet = true }
+                            onCenterAddClick = {
+                                editingTransaction = null
+                                addSheetInitialCategory = null
+                                showAddSheet = true
+                            }
                         )
                     }
                 }
@@ -545,10 +546,12 @@ fun RinggitWiseApp(
                             selectedMonth = selectedMonth,
                             monthlyBudget = monthlyBudget
                         )
-                        SubScreen.SCAN -> ImportTab(
+                        SubScreen.SCAN -> SmartScanScreen(
                             repository = repository,
                             onImportTransactions = { list ->
-                                repository.addMultipleTransactions(list)
+                                if (list.isNotEmpty()) {
+                                    repository.addMultipleTransactions(list)
+                                }
                                 subScreen = SubScreen.NONE
                                 selectedTab = 1
                             },
@@ -664,7 +667,11 @@ fun RinggitWiseApp(
                                     selectedTab = 1
                                 },
                                 pendingCapturesCount = pendingCapturedTxs.size,
-                                onOpenAutoCapture = { subScreen = SubScreen.AUTO_CAPTURE }
+                                onOpenAutoCapture = { subScreen = SubScreen.AUTO_CAPTURE },
+                                onEditTransaction = { tx ->
+                                    editingTransaction = tx
+                                    showAddSheet = true
+                                }
                             )
                             1 -> LedgerTab(
                                 transactions = activeMonthExpenses,
@@ -741,17 +748,6 @@ fun RinggitWiseApp(
         }
     }
 
-    // Centre "+" quick action chooser sheet
-    if (showAddMenuSheet) {
-        AddActionSheet(
-            onDismiss = { showAddMenuSheet = false },
-            onAddExpense = { showAddSheet = true },
-            onScan = { subScreen = SubScreen.SCAN },
-            onAddBill = { subScreen = SubScreen.BILLS },
-            onAddToGoal = { subScreen = SubScreen.GOALS }
-        )
-    }
-
     // Add / Edit Expense Bottom Sheet
     if (showAddSheet) {
         val editing = editingTransaction
@@ -764,6 +760,12 @@ fun RinggitWiseApp(
                 showAddSheet = false
                 editingTransaction = null
                 addSheetInitialCategory = null
+            },
+            onScan = {
+                showAddSheet = false
+                editingTransaction = null
+                addSheetInitialCategory = null
+                subScreen = SubScreen.SCAN
             },
             onAddCustomCategory = { repository.upsertCustomCategory(it) },
             onManageCategories = {
@@ -981,12 +983,12 @@ private fun BottomTabItem(
     ) {
         Box(
             modifier = Modifier
-                .clip(CircleShape)
-                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                .clip(RoundedCornerShape(Radius.chip))
+                .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
                 .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(2.dp))
         Text(
@@ -994,502 +996,6 @@ private fun BottomTabItem(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = tint
-        )
-    }
-}
-
-// -------------------------------------------------------------
-// OVERVIEW TAB
-// -------------------------------------------------------------
-@Composable
-fun OverviewTab(
-    totalSpent: Double,
-    monthlyBudget: Double,
-    remaining: Double,
-    dailySafeSpend: Double,
-    percentUsed: Int,
-    isOverBudget: Boolean,
-    daysRemaining: Int,
-    selectedMonth: String,
-    recentTransactions: List<Transaction>,
-    pendingClaimsTotal: Double = 0.0,
-    pendingClaimsCount: Int = 0,
-    availableUpdate: AppUpdateInfo? = null,
-    onOpenUpdateModal: () -> Unit = {},
-    onDismissUpdate: () -> Unit = {},
-    onEditBudget: () -> Unit,
-    onQuickAdd: () -> Unit = {},
-    onNavigateToScan: () -> Unit = {},
-    onNavigateToAnalytics: () -> Unit = {},
-    onNavigateToHistory: () -> Unit,
-    onNavigateToTolongBeli: () -> Unit = {},
-    onDeleteTransaction: (String) -> Unit
-) {
-    val isWp = LocalIsWallpaperActive.current
-    val cardAlpha = LocalCardAlpha.current
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // GitHub Release Auto-Update Notification Banner
-        if (availableUpdate != null && availableUpdate.hasUpdate) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenUpdateModal() },
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        Icons.Default.SystemUpdate,
-                        contentDescription = "New Version Available",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "New Version Available • ${availableUpdate.latestVersion}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            "Tap to view release notes & download APK",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenUpdateModal,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    IconButton(
-                        onClick = onDismissUpdate,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Dismiss",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // HERO FINANCIAL HEALTH CARD
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isWp) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = cardAlpha) else MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-            border = BorderStroke(1.dp, if (isWp) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (isWp) {
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                    Color.Transparent
-                                )
-                            } else {
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                            }
-                        )
-                    )
-                    .padding(20.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    // Header Row: Cycle & Status Badge
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.CalendarMonth,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                "CYCLE • ${formatDisplayMonth(selectedMonth).uppercase()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isOverBudget) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isOverBudget) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            )
-                        ) {
-                            Text(
-                                text = if (isOverBudget) "Over by ${formatRM(totalSpent - monthlyBudget)}" else "${formatRM(remaining)} left",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isOverBudget) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    // Main Total Spent Number
-                    Column {
-                        Text(
-                            text = "TOTAL SPENT",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = formatRM(totalSpent),
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-0.5).sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    // Progress Bar & Budget Limit Row
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            progress = { (percentUsed / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
-                            color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "$percentUsed% of ${formatRM(monthlyBudget)} ceiling",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onEditBudget() }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = "Edit Budget",
-                                    modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    "Edit",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                    // 2-Column Micro-Metrics Footer
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "DAILY SAFE ALLOWANCE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${formatRM(dailySafeSpend)} / day",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                "Guilt-free pace",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .height(40.dp)
-                                .width(1.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant)
-                        )
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            Text(
-                                "CYCLE TIME",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "$daysRemaining days",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "Left in this month",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // FINTECH QUICK ACTION DOCK (4 Circular Modern Action Buttons)
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
-            border = BorderStroke(1.dp, if (isWp) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 14.dp, horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 1. Add Expense Action
-                QuickActionButton(
-                    icon = Icons.Default.Add,
-                    label = "Add RM",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    onClick = onQuickAdd
-                )
-
-                // 2. AI Scanner Action
-                QuickActionButton(
-                    icon = Icons.Default.DocumentScanner,
-                    label = "AI Scan",
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    onClick = onNavigateToScan
-                )
-
-                // 3. Tolong Beli Action with badge
-                QuickActionButton(
-                    icon = Icons.Default.VolunteerActivism,
-                    label = "Tolong Beli",
-                    containerColor = Color(0xFF38BDF8).copy(alpha = 0.2f),
-                    iconTint = Color(0xFF0284C7),
-                    badgeCount = pendingClaimsCount,
-                    onClick = onNavigateToTolongBeli
-                )
-
-                // 4. Analytics Action
-                QuickActionButton(
-                    icon = Icons.Default.PieChart,
-                    label = "Analytics",
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    onClick = onNavigateToAnalytics
-                )
-            }
-        }
-
-        // Tolong Beli Pending Claim Alert Banner
-        if (pendingClaimsCount > 0) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onNavigateToTolongBeli() },
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF38BDF8).copy(alpha = 0.16f)
-                ),
-                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF38BDF8),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Column {
-                            Text(
-                                "Tolong Beli • ${formatRM(pendingClaimsTotal)} to Collect",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "$pendingClaimsCount pending claims from friends",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    TextButton(onClick = onNavigateToTolongBeli) {
-                        Text("View Claims >", fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
-                    }
-                }
-            }
-        }
-
-        // Recent Transactions Section
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-            border = glassCardBorder()
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Recent Expenses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onNavigateToHistory) {
-                        Text("View All")
-                    }
-                }
-
-                if (recentTransactions.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                        Text("No expenses recorded yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    recentTransactions.forEach { tx ->
-                        TransactionRow(tx = tx, onDelete = { onDeleteTransaction(tx.id) })
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(60.dp))
-    }
-}
-
-@Composable
-fun QuickActionButton(
-    icon: ImageVector,
-    label: String,
-    containerColor: Color,
-    iconTint: Color,
-    badgeCount: Int = 0,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        Box {
-            Surface(
-                shape = CircleShape,
-                color = containerColor,
-                modifier = Modifier.size(52.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = iconTint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            if (badgeCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(18.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (badgeCount > 9) "9+" else "$badgeCount",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onError
-                        )
-                    }
-                }
-            }
-        }
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
@@ -1713,8 +1219,8 @@ fun ChartsTab(
                         modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Category Spending Breakdown", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("180° Arch Distribution in Malaysian Ringgit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Category Spending Breakdown", style = MaterialTheme.typography.titleMedium)
+                        Text("By category", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                         Spacer(modifier = Modifier.height(20.dp))
 
@@ -1977,8 +1483,8 @@ fun ChartsTab(
                         modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Full 360° Donut Distribution", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Complete budget allocation across all categories", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Full 360° Donut", style = MaterialTheme.typography.titleMedium)
+                        Text("By category", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                         Spacer(modifier = Modifier.height(20.dp))
 
@@ -2551,8 +2057,8 @@ fun ChartsTab(
                                                 ) {
                                                     Text(
                                                         "Custom",
-                                                        fontSize = 8.sp,
-                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Medium,
                                                         color = color,
                                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                     )
@@ -2604,952 +2110,6 @@ fun ChartsTab(
                     showAddCustomSheet = false
                 }
             )
-        }
-
-        Spacer(modifier = Modifier.height(60.dp))
-    }
-}
-
-// -------------------------------------------------------------
-// HYBRID IMPORT TAB: GOOGLE ML KIT LOCAL OCR + GOOGLE GEMINI AI
-// -------------------------------------------------------------
-@Composable
-fun ImportTab(
-    repository: FinanceRepository,
-    onImportTransactions: (List<Transaction>) -> Unit,
-    onNavigateToSettings: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-
-    // Top Engine Switcher: 0 = Local OCR (Offline), 1 = Gemini AI
-    var currentScanEngine by remember { mutableIntStateOf(0) }
-
-    // State for Local OCR
-    var isLocalScanning by remember { mutableStateOf(false) }
-    var localScanStatus by remember { mutableStateOf("") }
-    var localRawText by remember { mutableStateOf("") }
-    var localParsedList by remember { mutableStateOf<List<Transaction>>(emptyList()) }
-    var localActiveMode by remember { mutableIntStateOf(0) } // 0: AI OCR Scanner, 1: Paste Text
-    var showLocalRawText by remember { mutableStateOf(false) }
-
-    // State for Gemini AI
-    val geminiApiKey by repository.geminiApiKey.collectAsState()
-    val geminiModel by repository.geminiModel.collectAsState()
-    var isGeminiProcessing by remember { mutableStateOf(false) }
-    var geminiStatus by remember { mutableStateOf("") }
-    var geminiResult by remember { mutableStateOf<GeminiExecutionResult?>(null) }
-    var proposedActions by remember { mutableStateOf<List<GeminiProposedAction>>(emptyList()) }
-    var userChatPrompt by remember { mutableStateOf("") }
-
-    // Local ML Kit Pickers (100% Offline)
-    val localGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) {
-            try {
-                isLocalScanning = true
-                localScanStatus = "Scanning image with Google ML Kit OCR..."
-                val image = InputImage.fromFilePath(context, uri)
-                recognizer.process(image)
-                    .addOnSuccessListener { visionText ->
-                        val text = visionText.text
-                        localRawText = text
-                        val results = StatementParser.parseFinancialText(text)
-                        localParsedList = results
-                        isLocalScanning = false
-                        localScanStatus = if (results.isEmpty()) {
-                            "OCR finished: No financial transactions detected. You can review raw text below."
-                        } else {
-                            "Successfully parsed ${results.size} transaction(s)!"
-                        }
-                    }
-                    .addOnFailureListener { e ->
-                        isLocalScanning = false
-                        localScanStatus = "OCR Scan error: ${e.localizedMessage}"
-                    }
-            } catch (e: Exception) {
-                isLocalScanning = false
-                localScanStatus = "Could not open image: ${e.localizedMessage}"
-            }
-        }
-    }
-
-    val localCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            try {
-                isLocalScanning = true
-                localScanStatus = "Scanning photo with Google ML Kit OCR..."
-                val image = InputImage.fromBitmap(bitmap, 0)
-                recognizer.process(image)
-                    .addOnSuccessListener { visionText ->
-                        val text = visionText.text
-                        localRawText = text
-                        val results = StatementParser.parseFinancialText(text)
-                        localParsedList = results
-                        isLocalScanning = false
-                        localScanStatus = if (results.isEmpty()) {
-                            "OCR finished: No financial transactions detected. You can review raw text below."
-                        } else {
-                            "Successfully parsed ${results.size} transaction(s)!"
-                        }
-                    }
-                    .addOnFailureListener { e ->
-                        isLocalScanning = false
-                        localScanStatus = "Camera OCR error: ${e.localizedMessage}"
-                    }
-            } catch (e: Exception) {
-                isLocalScanning = false
-                localScanStatus = "Camera capture error: ${e.localizedMessage}"
-            }
-        }
-    }
-
-    // Gemini AI Launchers (Camera, Gallery, and PDF Document)
-    val geminiCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            scope.launch {
-                try {
-                    isGeminiProcessing = true
-                    geminiStatus = "Analyzing photo with $geminiModel..."
-                    val bos = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, bos)
-                    val bytes = bos.toByteArray()
-                    val result = repository.callGemini(
-                        prompt = "Extract all transactions from this captured receipt or statement document accurately.",
-                        fileBytes = bytes,
-                        mimeType = "image/jpeg"
-                    )
-                    geminiResult = result
-                    proposedActions = result.actions
-                    geminiStatus = if (result.success) "Extracted ${result.actions.size} action(s)!" else (result.errorMessage ?: "Failed")
-                } catch (e: Exception) {
-                    geminiStatus = "Error: ${e.localizedMessage}"
-                } finally {
-                    isGeminiProcessing = false
-                }
-            }
-        }
-    }
-
-    val geminiGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    isGeminiProcessing = true
-                    geminiStatus = "Uploading screenshot & analyzing with $geminiModel..."
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        val result = repository.callGemini(
-                            prompt = "Extract all transactions from this receipt or financial screenshot accurately.",
-                            fileBytes = bytes,
-                            mimeType = mime
-                        )
-                        geminiResult = result
-                        proposedActions = result.actions
-                        geminiStatus = if (result.success) "Extracted ${result.actions.size} action(s)!" else (result.errorMessage ?: "Failed")
-                    } else {
-                        geminiStatus = "Could not read image file."
-                    }
-                } catch (e: Exception) {
-                    geminiStatus = "Error: ${e.localizedMessage}"
-                } finally {
-                    isGeminiProcessing = false
-                }
-            }
-        }
-    }
-
-    val geminiPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    isGeminiProcessing = true
-                    geminiStatus = "Reading PDF document & sending to $geminiModel..."
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        val result = repository.callGemini(
-                            prompt = "Parse this entire bank statement / university / eWallet PDF document and extract every transaction accurately.",
-                            fileBytes = bytes,
-                            mimeType = "application/pdf"
-                        )
-                        geminiResult = result
-                        proposedActions = result.actions
-                        geminiStatus = if (result.success) "Extracted ${result.actions.size} action(s) from PDF!" else (result.errorMessage ?: "Failed")
-                    } else {
-                        geminiStatus = "Could not read PDF bytes."
-                    }
-                } catch (e: Exception) {
-                    geminiStatus = "PDF error: ${e.localizedMessage}"
-                } finally {
-                    isGeminiProcessing = false
-                }
-            }
-        }
-    }
-
-    fun submitGeminiPrompt(text: String) {
-        if (text.isBlank()) return
-        scope.launch {
-            try {
-                isGeminiProcessing = true
-                geminiStatus = "Executing command with $geminiModel..."
-                val result = repository.callGemini(prompt = text)
-                geminiResult = result
-                proposedActions = result.actions
-                geminiStatus = if (result.success) "Ready!" else (result.errorMessage ?: "Error")
-                userChatPrompt = ""
-            } catch (e: Exception) {
-                geminiStatus = "Error: ${e.localizedMessage}"
-            } finally {
-                isGeminiProcessing = false
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // TOP ENGINE SWITCHER: Local OCR vs Gemini AI
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = currentScanEngine == 0,
-                onClick = { currentScanEngine = 0 },
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.DocumentScanner,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (currentScanEngine == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                label = { Text("Local OCR", fontWeight = FontWeight.Bold) },
-                shape = CircleShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
-                    selectedContainerColor = if (LocalIsWallpaperActive.current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primaryContainer
-                ),
-                border = glassCardBorder(),
-                modifier = Modifier.weight(1f)
-            )
-            FilterChip(
-                selected = currentScanEngine == 1,
-                onClick = { currentScanEngine = 1 },
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (currentScanEngine == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                label = { Text("Gemini Cloud AI", fontWeight = FontWeight.Bold) },
-                shape = CircleShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
-                    selectedContainerColor = if (LocalIsWallpaperActive.current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primaryContainer
-                ),
-                border = glassCardBorder(),
-                modifier = Modifier.weight(1.15f)
-            )
-        }
-
-        // ==========================================
-        // OPTION 1: LOCAL GOOGLE ML KIT OCR (OFFLINE)
-        // ==========================================
-        if (currentScanEngine == 0) {
-            // Mode Selector Chips within Local OCR
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = localActiveMode == 0,
-                    onClick = { localActiveMode = 0 },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.PhotoCamera,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = if (localActiveMode == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    label = { Text("Camera & Gallery", fontWeight = FontWeight.Bold) },
-                    shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = localActiveMode == 1,
-                    onClick = { localActiveMode = 1 },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.ContentPaste,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = if (localActiveMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    label = { Text("Paste Text", fontWeight = FontWeight.Bold) },
-                    shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (localActiveMode == 0) {
-                // AI OCR Scanner Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = glassCardBorder()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.DocumentScanner, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Local Receipt & Statement OCR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("100% on-device Google ML Kit • No internet needed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-
-                        Text(
-                            "Scan physical paper receipts, DuitNow QR slips, Touch 'n Go eWallet screenshots, or bills. The app recognizes amounts, dates, and merchants automatically.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        // Action buttons: Camera & Gallery
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { localCameraLauncher.launch(null) },
-                                modifier = Modifier.weight(1f).height(50.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                enabled = !isLocalScanning
-                            ) {
-                                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Camera", fontWeight = FontWeight.Bold)
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    localGalleryLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                modifier = Modifier.weight(1f).height(50.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                enabled = !isLocalScanning
-                            ) {
-                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Gallery", fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        // Scanning State
-                        if (isLocalScanning) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(localScanStatus, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                            }
-                        } else if (localScanStatus.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = localScanStatus,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Text Paste Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = glassCardBorder()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.ContentPaste, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Touch 'n Go & Bank Statement Text", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-
-                        Text(
-                            "Paste raw report lines from TNG eWallet, APCard/APSpace, or online banking reports:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        OutlinedTextField(
-                            value = localRawText,
-                            onValueChange = {
-                                localRawText = it
-                                localParsedList = StatementParser.parseFinancialText(it)
-                            },
-                            modifier = Modifier.fillMaxWidth().height(150.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            placeholder = {
-                                Text(
-                                    "e.g.\n15/10/2026 14:23:10 Successful Payment Restoran Ali Food Court -15.50 120.40\n16/10/2026 08:30:15 Successful RFID PLUS TOLL SUBANG -2.50 117.90\n18 2026-10-16 12:48:04 Parking Fee 3.94",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        )
-
-                        Button(
-                            onClick = { localParsedList = StatementParser.parseFinancialText(localRawText) },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = CircleShape
-                        ) {
-                            Text("Parse Statement Text", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // Prompt to switch to Gemini AI if 0 transactions found
-            if (!isLocalScanning && localRawText.isNotEmpty() && localParsedList.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Need deeper document analysis?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            "Local regex didn't recognize this format. Gemini AI can read complex tables, PDF statements, and handwritten notes.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Button(
-                            onClick = { currentScanEngine = 1 },
-                            shape = CircleShape,
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text("Switch to Gemini AI", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // Detected Transactions Section
-            if (localParsedList.isNotEmpty()) {
-                val totalBatch = localParsedList.sumOf { it.amount }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Detected Transactions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("${localParsedList.size} item(s) • Total: ${formatRM(totalBatch)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-
-                        Button(
-                            onClick = {
-                                onImportTransactions(localParsedList)
-                                localRawText = ""
-                                localParsedList = emptyList()
-                                localScanStatus = "Imported successfully into Ledger!"
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Text("Import All", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                localParsedList.forEach { tx ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainer),
-                        border = glassCardBorder()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(tx.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    "${tx.date} • ${tx.category} • ${tx.method}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                formatRM(tx.amount),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Collapsible Raw Text Inspector
-            if (localRawText.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showLocalRawText = !showLocalRawText }
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Raw OCR / Statement Text", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(if (showLocalRawText) "Hide" else "View", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                Icon(
-                                    if (showLocalRawText) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        if (showLocalRawText) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = localRawText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ==========================================
-        // OPTION 2: GOOGLE GEMINI AI (PDF, IMAGE & CHAT)
-        // ==========================================
-        if (currentScanEngine == 1) {
-            if (geminiApiKey.isBlank()) {
-                // API Key Setup Prompt Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = glassCardBorder()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                            Column {
-                                Text("Google Gemini AI Assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("PDF Bank Statements & Smart Tools", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-
-                        Text(
-                            "Scan multi-page PDF bank statements (Maybank, CIMB, TNG eWallet, etc.), receipts in any language, or talk to AI to add, edit and delete finances.\n\nRequires your free personal API key from Google AI Studio.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Button(
-                            onClick = onNavigateToSettings,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enter Free API Key in Settings", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            } else {
-                // Multimodal Input Hub Card (PDF, Camera, Gallery)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = glassCardBorder()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("Multimodal Document Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            ) {
-                                Text(
-                                    geminiModel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        Text(
-                            "Select any financial document to auto-extract transactions. Gemini natively reads PDF bank statements and receipt images.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        // 3 Primary Buttons: Camera, Image, PDF
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { geminiCameraLauncher.launch(null) },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                enabled = !isGeminiProcessing
-                            ) {
-                                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Camera", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    geminiGalleryLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                enabled = !isGeminiProcessing
-                            ) {
-                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Image", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            FilledTonalButton(
-                                onClick = { geminiPdfLauncher.launch(arrayOf("application/pdf")) },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                enabled = !isGeminiProcessing
-                            ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                // Natural Language Assistant Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = glassCardBorder()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Smart Financial Commands", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-
-                        Text(
-                            "Type commands to log, modify, delete transactions, or ask questions about your budget:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        // Quick Chips
-                        val quickPrompts = listOf(
-                            Triple(Icons.Default.Add, "Lunch at Mamak RM 14.50", "Add RM 14.50 for Mamak lunch"),
-                            Triple(Icons.Default.Add, "Touch 'n Go Toll RM 3.50", "Add RM 3.50 for toll"),
-                            Triple(Icons.Default.DeleteOutline, "Delete latest expense", "Delete my latest expense"),
-                            Triple(Icons.Default.BarChart, "Monthly spend", "How much did I spend this month?")
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            quickPrompts.forEach { (icon, label, prompt) ->
-                                SuggestionChip(
-                                    onClick = {
-                                        userChatPrompt = prompt
-                                        submitGeminiPrompt(userChatPrompt)
-                                    },
-                                    icon = {
-                                        Icon(
-                                            icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(14.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
-                                    shape = CircleShape
-                                )
-                            }
-                        }
-
-                        // Text input + Send button
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = userChatPrompt,
-                                onValueChange = { userChatPrompt = it },
-                                placeholder = { Text("e.g. Add RM 25 for Pelita dinner today") },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                singleLine = true
-                            )
-
-                            IconButton(
-                                onClick = { submitGeminiPrompt(userChatPrompt) },
-                                enabled = !isGeminiProcessing && userChatPrompt.isNotBlank(),
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        if (userChatPrompt.isNotBlank() && !isGeminiProcessing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
-                                        CircleShape
-                                    )
-                            ) {
-                                Icon(
-                                    Icons.Default.Send,
-                                    contentDescription = "Send",
-                                    tint = if (userChatPrompt.isNotBlank() && !isGeminiProcessing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Processing Spinner State
-                if (isGeminiProcessing) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Text(geminiStatus, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                }
-
-                // AI Result Summary
-                if (geminiResult != null && !isGeminiProcessing) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        border = glassCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Text("RinggitWise AI Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            }
-                            Text(
-                                geminiResult!!.summary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                // Proposed Actions Preview & Confirmation Card
-                if (proposedActions.isNotEmpty() && !isGeminiProcessing) {
-                    val addActions = proposedActions.filter { it.actionType == "ADD" }
-                    val totalAdd = addActions.sumOf { it.amount }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text("Action Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    Text(
-                                        "${proposedActions.size} action(s)" + if (addActions.isNotEmpty()) " • Total: ${formatRM(totalAdd)}" else "",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-
-                                Button(
-                                    onClick = {
-                                        repository.executeMultipleActions(proposedActions)
-                                        val count = proposedActions.size
-                                        proposedActions = emptyList()
-                                        geminiStatus = "Successfully executed $count action(s) in your ledger!"
-                                        onImportTransactions(emptyList())
-                                    },
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                                ) {
-                                    Text("Apply All", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    // Individual Action Items
-                    proposedActions.forEach { act ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainer),
-                            border = glassCardBorder()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = when (act.actionType) {
-                                                "ADD" -> MaterialTheme.colorScheme.primaryContainer
-                                                "DELETE" -> MaterialTheme.colorScheme.errorContainer
-                                                "UPDATE" -> MaterialTheme.colorScheme.secondaryContainer
-                                                else -> MaterialTheme.colorScheme.surfaceVariant
-                                            }
-                                        ) {
-                                            Text(
-                                                act.actionType,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Black,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                color = when (act.actionType) {
-                                                    "ADD" -> MaterialTheme.colorScheme.primary
-                                                    "DELETE" -> MaterialTheme.colorScheme.error
-                                                    "UPDATE" -> MaterialTheme.colorScheme.secondary
-                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                }
-                                            )
-                                        }
-                                        Text(act.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                    }
-
-                                    Text(
-                                        "${act.date} • ${act.category} • ${act.method}" + if (act.explanation.isNotBlank()) " (${act.explanation})" else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (act.amount > 0) {
-                                        Text(
-                                            formatRM(act.amount),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Black,
-                                            color = if (act.actionType == "DELETE") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-
-                                    IconButton(
-                                        onClick = { proposedActions = proposedActions.filter { it != act } },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         Spacer(modifier = Modifier.height(60.dp))
@@ -3731,11 +2291,14 @@ fun LedgerTab(
 
         // Tolong Beli Tracker Summary Card (When Viewing Tolong Beli)
         if (isViewingTolongBeli) {
+            val infoTint = adaptiveInfoColor()
+            val warnTint = adaptiveWarningColor()
+            val okTint = adaptiveSuccessColor()
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(Radius.card),
                 colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f))
+                border = BorderStroke(1.dp, infoTint.copy(alpha = 0.35f))
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -3745,17 +2308,17 @@ fun LedgerTab(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF38BDF8).copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(Radius.chip),
+                                color = infoTint.copy(alpha = 0.16f),
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = infoTint, modifier = Modifier.size(20.dp))
                                 }
                             }
                             Column {
-                                Text("Tolong Beli Claims", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Stuff you helped friends buy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Tolong Beli claims", style = MaterialTheme.typography.titleMedium)
+                                Text("Items bought on behalf of others", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -3763,27 +2326,27 @@ fun LedgerTab(
                     // Stats: Pending vs Settled
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF59E0B).copy(alpha = 0.15f),
-                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(Radius.button),
+                            color = warnTint.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, warnTint.copy(alpha = 0.3f)),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("UNCOLLECTED", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF59E0B), fontWeight = FontWeight.Bold)
-                                Text(formatRM(totalPending), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color(0xFFF59E0B))
+                                Text("Uncollected", style = MaterialTheme.typography.labelSmall, color = warnTint)
+                                Text(formatRM(totalPending), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = warnTint)
                                 Text("${pendingClaims.size} pending", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFF10B981).copy(alpha = 0.15f),
-                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(Radius.button),
+                            color = okTint.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, okTint.copy(alpha = 0.3f)),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("SETTLED", style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
-                                Text(formatRM(totalSettled), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color(0xFF10B981))
+                                Text("Settled", style = MaterialTheme.typography.labelSmall, color = okTint)
+                                Text(formatRM(totalSettled), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = okTint)
                                 Text("${settledClaims.size} settled", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -4093,6 +2656,8 @@ fun TransactionCardItem(
 
             // Tolong Beli Recipient & Settlement Status Row
             if (isHelp) {
+                val warnTint = adaptiveWarningColor()
+                val okTint = adaptiveSuccessColor()
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -4100,29 +2665,28 @@ fun TransactionCardItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF38BDF8).copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f))
+                        shape = RoundedCornerShape(Radius.chip),
+                        color = infoTint.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, infoTint.copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF38BDF8))
+                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = infoTint)
                             Text(
                                 text = if (tx.claimRecipient.isNotBlank()) "For ${tx.claimRecipient}" else "Tolong Beli",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF38BDF8)
+                                color = infoTint
                             )
                         }
                     }
 
                     Surface(
-                        shape = CircleShape,
-                        color = if (tx.isSettled) Color(0xFF10B981).copy(alpha = 0.18f) else Color(0xFFF59E0B).copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, if (tx.isSettled) Color(0xFF10B981).copy(alpha = 0.45f) else Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(Radius.chip),
+                        color = if (tx.isSettled) okTint.copy(alpha = 0.14f) else warnTint.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, if (tx.isSettled) okTint.copy(alpha = 0.4f) else warnTint.copy(alpha = 0.4f)),
                         modifier = Modifier.clickable { onToggleSettled() }
                     ) {
                         Row(
@@ -4134,111 +2698,17 @@ fun TransactionCardItem(
                                 if (tx.isSettled) Icons.Default.CheckCircle else Icons.Default.Schedule,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
-                                tint = if (tx.isSettled) Color(0xFF10B981) else Color(0xFFF59E0B)
+                                tint = if (tx.isSettled) okTint else warnTint
                             )
                             Text(
-                                text = if (tx.isSettled) "Settled (Tap to undo)" else "Unpaid (Tap to settle)",
+                                text = if (tx.isSettled) "Settled" else "Unpaid",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (tx.isSettled) Color(0xFF10B981) else Color(0xFFF59E0B)
+                                color = if (tx.isSettled) okTint else warnTint
                             )
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun TransactionRow(tx: Transaction, onDelete: () -> Unit) {
-    val color = CategoryRegistry.resolveColor(tx.category)
-    val icon = getCategoryIcon(tx.category)
-    val isHelp = tx.isHelpBuy || tx.category.contains("Tolong Beli", ignoreCase = true)
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer).copy(alpha = if (LocalIsWallpaperActive.current) 0.5f else 0.7f),
-        border = BorderStroke(1.dp, if (LocalIsWallpaperActive.current) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Category squircle icon
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = color.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = tx.category,
-                            tint = color,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    val cleanTitle = tx.title.replace(Regex("\\s+"), " ").trim().ifEmpty { tx.category }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = cleanTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (isHelp) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF38BDF8).copy(alpha = 0.2f)
-                            ) {
-                                Text(
-                                    "Claim",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = "${tx.date} • ${tx.category}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Text(
-                text = formatRM(tx.amount),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Black,
-                color = if (tx.type == "credit") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }
@@ -4254,6 +2724,7 @@ fun AddExpenseSheet(
     initialCategory: String? = null,
     editingTx: Transaction? = null,
     onDismiss: () -> Unit,
+    onScan: () -> Unit = {},
     onAddCustomCategory: (CustomCategory) -> Unit = {},
     onManageCategories: () -> Unit = {},
     onAdd: (Transaction) -> Unit
@@ -4295,22 +2766,39 @@ fun AddExpenseSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .padding(horizontal = Space.xl, vertical = Space.sm)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                if (editingTx != null) "Edit Expense" else "Record Expense",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (editingTx != null) "Edit expense" else "Add expense",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                if (editingTx == null) {
+                    FilledTonalButton(
+                        onClick = onScan,
+                        shape = RoundedCornerShape(Radius.button),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Outlined.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Scan", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
 
-            // Amount Field (RM)
+            // 1. Amount (RM) + 4 quick increment chips
             OutlinedTextField(
                 value = amountStr,
                 onValueChange = {
@@ -4318,184 +2806,46 @@ fun AddExpenseSheet(
                     if (amountError) amountError = false
                 },
                 label = { Text("Amount (RM)") },
-                prefix = { Text("RM ", fontWeight = FontWeight.Bold) },
+                prefix = { Text("RM ") },
                 isError = amountError,
                 supportingText = if (amountError) { { Text("Enter an amount greater than RM 0") } } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(16.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Quick Preset Amount Chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(5, 10, 20, 50, 100).forEach { preset ->
+                listOf(5, 10, 20, 50).forEach { preset ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                val currentVal = amountStr.toDoubleOrNull() ?: 0.0
-                                amountStr = String.format(Locale.US, "%.2f", currentVal + preset)
-                            }
+                        onClick = {
+                            val currentVal = amountStr.toDoubleOrNull() ?: 0.0
+                            amountStr = String.format(Locale.US, "%.2f", currentVal + preset)
+                            if (amountError) amountError = false
+                        },
+                        shape = RoundedCornerShape(Radius.chip),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(vertical = 8.dp)
                         ) {
-                            Text(
-                                "+$preset",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Text("+$preset", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
             }
 
-            // Description (OPTIONAL)
-            OutlinedTextField(
-                value = titleStr,
-                onValueChange = { titleStr = it },
-                label = { Text("Description (Optional)") },
-                placeholder = { Text("e.g. $selectedCat") },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Tolong Beli Toggle & Recipient Card
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = if (isHelpBuy) Color(0xFF38BDF8).copy(alpha = 0.12f) else glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, if (isHelpBuy) Color(0xFF38BDF8).copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = if (isHelpBuy) Color(0xFF38BDF8) else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column {
-                                Text("Tolong Beli (Bought for someone)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                Text("Tag friend & share claim easily", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Switch(
-                            checked = isHelpBuy,
-                            onCheckedChange = {
-                                isHelpBuy = it
-                                if (it && !isTolongBeliCat) {
-                                    selectedCat = "Tolong Beli (Help Buy)"
-                                }
-                            }
-                        )
-                    }
-
-                    if (isHelpBuy) {
-                        OutlinedTextField(
-                            value = claimRecipient,
-                            onValueChange = { claimRecipient = it },
-                            label = { Text("Who did you help buy for? (Friend's Name)") },
-                            placeholder = { Text("e.g. Ah Ming, Sarah, Mom") },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFF38BDF8)) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-
-                        if (recentRecipients.isNotEmpty()) {
-                            Text("Recent friends:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                recentRecipients.forEach { name ->
-                                    SuggestionChip(
-                                        onClick = { claimRecipient = name },
-                                        label = { Text(name, fontSize = 11.sp) },
-                                        shape = CircleShape
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Payment Status:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                            FilterChip(
-                                selected = isSettled,
-                                onClick = { isSettled = !isSettled },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isSettled) Icons.Default.CheckCircle else Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = if (isSettled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                label = { Text(if (isSettled) "Already Paid" else "Pending Claim", fontWeight = FontWeight.Bold) },
-                                shape = CircleShape
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Category Picker
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Category", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { showNewCatSheet = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("New Custom", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    }
-                    TextButton(
-                        onClick = onManageCategories,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Text("Manage", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            // 2. Category (directly under amount, single New chip at end)
+            Text("Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AssistChip(
-                    onClick = { showNewCatSheet = true },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    label = { Text("Custom", fontWeight = FontWeight.Bold) },
-                    shape = CircleShape
-                )
                 allCategories.forEach { cat ->
                     FilterChip(
                         selected = selectedCat == cat.name,
@@ -4514,14 +2864,52 @@ fun AddExpenseSheet(
                             )
                         },
                         label = { Text(cat.name) },
-                        shape = CircleShape
+                        shape = RoundedCornerShape(Radius.chip)
                     )
+                }
+                AssistChip(
+                    onClick = { showNewCatSheet = true },
+                    leadingIcon = {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("New") },
+                    shape = RoundedCornerShape(Radius.chip)
+                )
+            }
+
+            // 3. Note
+            OutlinedTextField(
+                value = titleStr,
+                onValueChange = { titleStr = it },
+                label = { Text("Merchant or note (optional)") },
+                placeholder = { Text(selectedCat) },
+                singleLine = true,
+                shape = RoundedCornerShape(Radius.button),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // 4. Date + Payment method
+            Surface(
+                onClick = { showDatePicker = true },
+                shape = RoundedCornerShape(Radius.button),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Text(dateStr, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("Change date", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
 
-            // Method Picker
-            Text("Payment Method", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            val methods = listOf("DuitNow QR", "Touch 'n Go eWallet", "MAE by Maybank", "CIMB OCTO", "Cash", "Credit Card")
+            val methods = listOf("DuitNow QR", "Samsung Pay", "Touch 'n Go eWallet", "MAE by Maybank", "CIMB OCTO", "Cash", "Card")
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4531,32 +2919,75 @@ fun AddExpenseSheet(
                         selected = selectedMethod == method,
                         onClick = { selectedMethod = method },
                         label = { Text(method) },
-                        shape = CircleShape
+                        shape = RoundedCornerShape(Radius.chip)
                     )
                 }
             }
 
-            // Date Picker Trigger
+            // 5. Quiet Tolong Beli Toggle
             Surface(
-                onClick = { showDatePicker = true },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(Radius.button),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Column {
-                            Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(dateStr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Bought for someone", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = isHelpBuy,
+                            onCheckedChange = {
+                                isHelpBuy = it
+                                if (it && !isTolongBeliCat) {
+                                    selectedCat = "Tolong Beli (Help Buy)"
+                                }
+                            }
+                        )
+                    }
+
+                    if (isHelpBuy) {
+                        OutlinedTextField(
+                            value = claimRecipient,
+                            onValueChange = { claimRecipient = it },
+                            label = { Text("Friend's name") },
+                            shape = RoundedCornerShape(Radius.chip),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        if (recentRecipients.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                recentRecipients.forEach { name ->
+                                    SuggestionChip(
+                                        onClick = { claimRecipient = name },
+                                        label = { Text(name, fontSize = 11.sp) },
+                                        shape = RoundedCornerShape(Radius.chip)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Status", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FilterChip(
+                                selected = isSettled,
+                                onClick = { isSettled = !isSettled },
+                                label = { Text(if (isSettled) "Settled" else "Pending") },
+                                shape = RoundedCornerShape(Radius.chip)
+                            )
                         }
                     }
-                    Text("Change", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -4604,13 +3035,13 @@ fun AddExpenseSheet(
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = CircleShape
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(Radius.button)
             ) {
-                Text(if (editingTx != null) "Update Expense (RM)" else "Save Expense (RM)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(if (editingTx != null) "Update expense" else "Save expense")
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
@@ -5486,8 +3917,6 @@ fun SettingsPage(
     themeMode: String = "dark",
     onSetThemeMode: (String) -> Unit = {}
 ) {
-    val quickEmojis = listOf("💰", "🦁", "🇲🇾", "🚀", "💳", "📈", "🍔", "☕", "🚗", "🏠", "🐱", "✨", "RM")
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -5495,35 +3924,10 @@ fun SettingsPage(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Section 0: Theme Mode (Dark / Light / Light Grey / System)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-            border = glassCardBorder()
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("App Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                ThemeModeSelector(
-                    themeMode = themeMode,
-                    onSelect = onSetThemeMode
-                )
-            }
-        }
-
         // Section 1: Profile Avatar & Identity Card
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
@@ -5622,50 +4026,19 @@ fun SettingsPage(
                         Button(
                             onClick = onPickProfileImage,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(Radius.button)
                         ) {
                             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Upload Photo")
+                            Text("Upload photo")
                         }
 
                         FilledTonalButton(
                             onClick = onResetProfile,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(Radius.button)
                         ) {
-                            Text("Reset Logo")
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                Text("Or select a quick emoji emblem:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    quickEmojis.forEach { em ->
-                        val isSelected = avatarBitmap == null && userProfileEmoji == em
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
-                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else glassCardBorder(),
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable { onSetEmoji(em) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (em == "RM") {
-                                    Text("RM", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-                                } else {
-                                    Text(em, fontSize = 22.sp)
-                                }
-                            }
+                            Text("Reset to RM")
                         }
                     }
                 }
@@ -5823,21 +4196,21 @@ fun SettingsPage(
         // Section 3: Google Gemini AI Configuration
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Google Gemini AI Assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Google Gemini AI", style = MaterialTheme.typography.titleMedium)
                 }
 
                 Text(
-                    "Intelligent statement & receipt vision parser (PDF & images) and natural language financial tools. Uses Google's free API key.",
+                    "Optional API key for reading PDF bank statements and natural-language queries",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -5845,7 +4218,7 @@ fun SettingsPage(
                 var localKey by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
                 var showPassword by remember { mutableStateOf(false) }
                 var localModel by remember(geminiModel) {
-                    val initial = if (geminiModel.isBlank() || geminiModel == "gemini-2.5-flash-lite" || geminiModel == "gemini-2.5-flash") "gemini-3.5-flash-lite" else geminiModel
+                    val initial = if (geminiModel.isBlank() || geminiModel.startsWith("gemini-3.5")) "gemini-2.5-flash" else geminiModel
                     if (initial != geminiModel) onSetGeminiModel(initial)
                     mutableStateOf(initial)
                 }
@@ -5888,9 +4261,9 @@ fun SettingsPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            "Get your 100% free API key from aistudio.google.com (zero credit card required).",
+                            "Get a personal API key from aistudio.google.com",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -5905,14 +4278,14 @@ fun SettingsPage(
                         testResult = null
                     },
                     label = { Text("Gemini Model") },
-                    placeholder = { Text("gemini-3.5-flash-lite") },
+                    placeholder = { Text("gemini-2.5-flash") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(Radius.button),
                     singleLine = true
                 )
 
-                Text("Quick Select Model:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                val availableModels = listOf("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash")
+                Text("Quick select model", style = MaterialTheme.typography.labelMedium)
+                val availableModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

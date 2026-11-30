@@ -43,9 +43,10 @@ object Space {
 }
 
 object Radius {
-    val chip = 12.dp
-    val card = 24.dp
-    val hero = 28.dp
+    val chip = 10.dp
+    val button = 12.dp
+    val card = 16.dp
+    val hero = 20.dp
 }
 
 object IconSize {
@@ -114,16 +115,20 @@ fun AppCard(
 @Composable
 fun IconBadge(
     icon: ImageVector,
-    tint: Color,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     size: Dp = 40.dp,
     iconSize: Dp = IconSize.md,
     contentDescription: String? = null
 ) {
+    val isNeutral = tint == MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.32f))
-            .background(tint.copy(alpha = 0.16f)),
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (isNeutral) MaterialTheme.colorScheme.surfaceContainerHighest
+                else tint.copy(alpha = 0.14f)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
