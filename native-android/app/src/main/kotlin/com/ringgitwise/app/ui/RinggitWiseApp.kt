@@ -133,7 +133,7 @@ fun glassSurfaceColor(
     return if (isWp) baseColor.copy(alpha = alpha) else baseColor
 }
 
-enum class LaunchAction { NONE, ADD_EXPENSE, OPEN_BILLS }
+enum class LaunchAction { NONE, ADD_EXPENSE, OPEN_BILLS, OPEN_AUTO_CAPTURE }
 
 private enum class SubScreen(val title: String) {
     NONE(""),
@@ -142,6 +142,7 @@ private enum class SubScreen(val title: String) {
     CATEGORIES("Categories"),
     EXPORT("Export & Backup"),
     SCAN("Scan & AI Assistant"),
+    AUTO_CAPTURE("Auto-Capture Notifications"),
     SETTINGS("Settings")
 }
 
@@ -160,6 +161,10 @@ fun RinggitWiseApp(
     val customCategories by repository.customCategories.collectAsState()
     val themeMode by repository.themeMode.collectAsState()
     val billRemindersEnabled by repository.billRemindersEnabled.collectAsState()
+    val autoCaptureEnabled by repository.autoCaptureEnabled.collectAsState()
+    val autoCaptureInstant by repository.autoCaptureInstant.collectAsState()
+    val disabledAutoCaptureSources by repository.disabledAutoCaptureSources.collectAsState()
+    val pendingCapturedTxs by repository.pendingCapturedTxs.collectAsState()
 
     // Profile & Background Customizations
     val userProfileEmoji by repository.userProfileEmoji.collectAsState()
@@ -216,6 +221,10 @@ fun RinggitWiseApp(
             }
             LaunchAction.OPEN_BILLS -> {
                 subScreen = SubScreen.BILLS
+                onLaunchActionConsumed()
+            }
+            LaunchAction.OPEN_AUTO_CAPTURE -> {
+                subScreen = SubScreen.AUTO_CAPTURE
                 onLaunchActionConsumed()
             }
             LaunchAction.NONE -> {}
@@ -547,6 +556,20 @@ fun RinggitWiseApp(
                                 subScreen = SubScreen.SETTINGS
                             }
                         )
+                        SubScreen.AUTO_CAPTURE -> AutoCaptureScreen(
+                            enabled = autoCaptureEnabled,
+                            instantMode = autoCaptureInstant,
+                            disabledSources = disabledAutoCaptureSources,
+                            pendingCaptures = pendingCapturedTxs,
+                            onSetEnabled = { repository.setAutoCaptureEnabled(it) },
+                            onSetInstantMode = { repository.setAutoCaptureInstant(it) },
+                            onSetSourceEnabled = { id, on -> repository.setAutoCaptureSourceEnabled(id, on) },
+                            onSetAllSourcesEnabled = { on -> repository.setAllAutoCaptureSourcesEnabled(on) },
+                            onApprovePending = { id, asTolongBeli -> repository.approvePendingCapture(id, asTolongBeli) },
+                            onApproveAllPending = { repository.approveAllPendingCaptures() },
+                            onDismissPending = { id -> repository.dismissPendingCapture(id) },
+                            onTestCapture = { src, title, body, commit -> repository.testCaptureNotification(src, title, body, commit) }
+                        )
                         SubScreen.SETTINGS -> SettingsPage(
                             userProfileEmoji = userProfileEmoji,
                             hasCustomProfileImage = hasCustomProfileImage,
@@ -639,7 +662,9 @@ fun RinggitWiseApp(
                                 onOpenClaims = {
                                     initialLedgerFilter = "Tolong Beli (Help Buy)"
                                     selectedTab = 1
-                                }
+                                },
+                                pendingCapturesCount = pendingCapturedTxs.size,
+                                onOpenAutoCapture = { subScreen = SubScreen.AUTO_CAPTURE }
                             )
                             1 -> LedgerTab(
                                 transactions = activeMonthExpenses,
@@ -704,7 +729,10 @@ fun RinggitWiseApp(
                                 },
                                 onOpenExport = { subScreen = SubScreen.EXPORT },
                                 onOpenScan = { subScreen = SubScreen.SCAN },
-                                onOpenSettings = { subScreen = SubScreen.SETTINGS }
+                                onOpenSettings = { subScreen = SubScreen.SETTINGS },
+                                autoCaptureEnabled = autoCaptureEnabled,
+                                pendingCapturesCount = pendingCapturedTxs.size,
+                                onOpenAutoCapture = { subScreen = SubScreen.AUTO_CAPTURE }
                             )
                         }
                     }

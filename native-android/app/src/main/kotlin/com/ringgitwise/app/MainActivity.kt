@@ -28,12 +28,13 @@ class MainActivity : ComponentActivity() {
 
     /** Pending one-shot action coming from the widget or a notification. */
     private val launchAction = mutableStateOf(LaunchAction.NONE)
+    private lateinit var repository: FinanceRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val repository = FinanceRepository(applicationContext)
+        repository = FinanceRepository(applicationContext)
         BillReminderWorker.schedule(applicationContext)
         WidgetBridge.requestRefresh(applicationContext)
         handleIntent(intent)
@@ -78,6 +79,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::repository.isInitialized) {
+            repository.reloadFromPrefs()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -87,11 +95,13 @@ class MainActivity : ComponentActivity() {
         when {
             intent?.getBooleanExtra(EXTRA_OPEN_ADD, false) == true -> launchAction.value = LaunchAction.ADD_EXPENSE
             intent?.getBooleanExtra(EXTRA_OPEN_BILLS, false) == true -> launchAction.value = LaunchAction.OPEN_BILLS
+            intent?.getBooleanExtra(EXTRA_OPEN_AUTO_CAPTURE, false) == true -> launchAction.value = LaunchAction.OPEN_AUTO_CAPTURE
         }
     }
 
     companion object {
         const val EXTRA_OPEN_ADD = "open_add_expense"
         const val EXTRA_OPEN_BILLS = "open_bills"
+        const val EXTRA_OPEN_AUTO_CAPTURE = "open_auto_capture"
     }
 }

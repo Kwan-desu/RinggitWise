@@ -60,7 +60,10 @@ fun MoreScreen(
     onOpenClaims: () -> Unit,
     onOpenExport: () -> Unit,
     onOpenScan: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    autoCaptureEnabled: Boolean = false,
+    pendingCapturesCount: Int = 0,
+    onOpenAutoCapture: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val fixed = bills.filter { it.isActive }.sumOf { it.monthlyEquivalent() }
@@ -118,6 +121,18 @@ fun MoreScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ListRow(Icons.Default.DocumentScanner, MaterialTheme.colorScheme.primary, "Scan receipt or statement",
                 "On-device OCR or Gemini AI for PDFs", onClick = onOpenScan)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ListRow(
+                Icons.Default.NotificationsActive,
+                Info,
+                "Auto-capture notifications",
+                when {
+                    pendingCapturesCount > 0 -> "$pendingCapturesCount pending to review"
+                    autoCaptureEnabled -> "Active • Samsung Pay, banks & eWallets"
+                    else -> "Auto-log from Samsung Pay, TnG, MAE & banks"
+                },
+                onClick = onOpenAutoCapture
+            )
         }
 
         SectionHeader("Data")

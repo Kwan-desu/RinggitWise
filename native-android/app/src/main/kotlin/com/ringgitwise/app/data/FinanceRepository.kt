@@ -1,10 +1,12 @@
 package com.ringgitwise.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import com.ringgitwise.app.notification.AutoCaptureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,9 +130,34 @@ class FinanceRepository(private val context: Context) {
     private val _billRemindersEnabled = MutableStateFlow(prefs.getBoolean("bill_reminders_enabled", true))
     val billRemindersEnabled: StateFlow<Boolean> = _billRemindersEnabled.asStateFlow()
 
+    // Notification auto-capture state (synced with PaymentNotificationListener via SharedPreferences)
+    private val _autoCaptureEnabled = MutableStateFlow(AutoCaptureStore.isEnabled(context))
+    val autoCaptureEnabled: StateFlow<Boolean> = _autoCaptureEnabled.asStateFlow()
+
+    private val _autoCaptureInstant = MutableStateFlow(AutoCaptureStore.isInstantMode(context))
+    val autoCaptureInstant: StateFlow<Boolean> = _autoCaptureInstant.asStateFlow()
+
+    private val _disabledAutoCaptureSources = MutableStateFlow(AutoCaptureStore.getDisabledSources(context))
+    val disabledAutoCaptureSources: StateFlow<Set<String>> = _disabledAutoCaptureSources.asStateFlow()
+
+    private val _pendingCapturedTxs = MutableStateFlow(AutoCaptureStore.loadPending(context))
+    val pendingCapturedTxs: StateFlow<List<PendingCapturedTx>> = _pendingCapturedTxs.asStateFlow()
+
+    // Strong reference prevents GC of listener while repository lives
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            "transactions_json" -> reloadTransactionsFromPrefs()
+            AutoCaptureStore.KEY_PENDING_JSON -> _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
+            AutoCaptureStore.KEY_ENABLED -> _autoCaptureEnabled.value = AutoCaptureStore.isEnabled(context)
+            AutoCaptureStore.KEY_INSTANT -> _autoCaptureInstant.value = AutoCaptureStore.isInstantMode(context)
+            AutoCaptureStore.KEY_DISABLED_SOURCES -> _disabledAutoCaptureSources.value = AutoCaptureStore.getDisabledSources(context)
+        }
+    }
+
     init {
         loadData()
         loadBillsAndGoals()
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         if (_autoCheckUpdates.value) {
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -927,6 +954,88 @@ $ledgerContext
     fun setBillRemindersEnabled(enabled: Boolean) {
         _billRemindersEnabled.value = enabled
         prefs.edit().putBoolean("bill_reminders_enabled", enabled).apply()
+    }
+
+    private fun reloadTransactionsFromPrefs() {
+        val txJson = prefs.getString("transactions_json", null)
+        _transactions.value = if (!txJson.isNullOrEmpty()) {
+            try {
+                json.decodeFromString<List<Transaction>>(txJson)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+    }
+
+    fun reloadFromPrefs() {
+        reloadTransactionsFromPrefs()
+        _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
+        _autoCaptureEnabled.value = AutoCaptureStore.isEnabled(context)
+        _autoCaptureInstant.value = AutoCaptureStore.isInstantMode(context)
+        _disabledAutoCaptureSources.value = AutoCaptureStore.getDisabledSources(context)
+    }
+
+    fun setAutoCaptureEnabled(enabled: Boolean) {
+        AutoCaptureStore.setEnabled(context, enabled)
+        _autoCaptureEnabled.value = enabled
+    }
+
+    fun setAutoCaptureInstant(instant: Boolean) {
+        AutoCaptureStore.setInstantMode(context, instant)
+        _autoCaptureInstant.value = instant
+    }
+
+    fun setAutoCaptureSourceEnabled(sourceId: String, enabled: Boolean) {
+        AutoCaptureStore.setSourceEnabled(context, sourceId, enabled)
+        _disabledAutoCaptureSources.value = AutoCaptureStore.getDisabledSources(context)
+    }
+
+    fun setAllAutoCaptureSourcesEnabled(enabled: Boolean) {
+        AutoCaptureStore.setAllSourcesEnabled(context, enabled)
+        _disabledAutoCaptureSources.value = AutoCaptureStore.getDisabledSources(context)
+    }
+
+    fun approvePendingCapture(id: String, asTolongBeli: Boolean = false) {
+        val removed = AutoCaptureStore.removePending(context, id) ?: return
+        _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
+        addTransaction(removed.toTransaction(asTolongBeli = asTolongBeli))
+    }
+
+    fun approveAllPendingCaptures() {
+        val all = AutoCaptureStore.loadPending(context)
+        if (all.isEmpty()) return
+        AutoCaptureStore.clearPending(context)
+        _pendingCapturedTxs.value = emptyList()
+        addMultipleTransactions(all.map { it.toTransaction() })
+    }
+
+    fun dismissPendingCapture(id: String) {
+        AutoCaptureStore.removePending(context, id)
+        _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
+    }
+
+    fun testCaptureNotification(
+        source: PaymentSource,
+        title: String,
+        body: String,
+        commitToLedger: Boolean = false
+    ): PendingCapturedTx? {
+        val parsed = NotificationTransactionParser.parseWithSource(
+            source = source,
+            title = title,
+            text = body
+        ) ?: return null
+        if (commitToLedger) {
+            if (_autoCaptureInstant.value) {
+                addTransaction(parsed.toTransaction())
+            } else {
+                AutoCaptureStore.addPending(context, parsed)
+                _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
+            }
+        }
+        return parsed
     }
 
     fun exportBackupJson(): String {

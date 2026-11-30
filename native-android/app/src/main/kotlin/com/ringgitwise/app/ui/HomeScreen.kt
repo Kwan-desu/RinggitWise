@@ -57,7 +57,9 @@ fun HomeScreen(
     onPayBill: (RecurringBill) -> Unit,
     onOpenGoal: (SavingsGoal) -> Unit,
     onOpenActivity: () -> Unit,
-    onOpenClaims: () -> Unit
+    onOpenClaims: () -> Unit,
+    pendingCapturesCount: Int = 0,
+    onOpenAutoCapture: () -> Unit = {}
 ) {
     val fraction = if (monthlyBudget > 0) (totalSpent / monthlyBudget).toFloat() else 0f
     val accent = budgetColor(fraction)
@@ -135,6 +137,28 @@ fun HomeScreen(
             QuickTile(Icons.Default.DocumentScanner, "Scan", Info, Modifier.weight(1f), onScan)
             QuickTile(Icons.Default.EventRepeat, "Bills", Warning, Modifier.weight(1f), onOpenBills)
             QuickTile(Icons.Default.Savings, "Goals", Color(0xFFA78BFA), Modifier.weight(1f), onOpenGoals)
+        }
+
+        // ---------------- Pending Auto-Captured Expenses ----------------
+        if (pendingCapturesCount > 0) {
+            AppCard(onClick = onOpenAutoCapture) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    IconBadge(Icons.Default.NotificationsActive, MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "$pendingCapturesCount auto-detected ${if (pendingCapturesCount == 1) "expense" else "expenses"} ready",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Tap to confirm or dismiss",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
 
         // ---------------- Pending Tolong Beli ----------------
