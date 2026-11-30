@@ -2,7 +2,7 @@
 
 Malaysian personal finance app for Android built with Kotlin and Jetpack Compose.
 
-[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.2.6)
+[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.2.7)
 [![Android](https://img.shields.io/badge/Android-8.0%20to%2016%20(API%2024--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
@@ -22,8 +22,8 @@ Built exclusively for **Malaysian Ringgit (RM)** tracking. Includes an interacti
 <br/>
 
 <div align="center">
-  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.2.6/RinggitWise-v1.2.6.apk">
-    <img src="https://img.shields.io/badge/Download_APK-v1.2.6-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
+  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.2.7/RinggitWise-v1.2.7.apk">
+    <img src="https://img.shields.io/badge/Download_APK-v1.2.7-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
   </a>
 </div>
 
@@ -68,9 +68,8 @@ Built exclusively for **Malaysian Ringgit (RM)** tracking. Includes an interacti
 - Track payment methods with pills for **DuitNow QR**, **Touch 'n Go eWallet**, **MAE**, **Debit Card**, and **Cash**.
 - Share claim summaries over WhatsApp and switch settlement status between **Unpaid** and **Settled**.
 
-### 3. Dual-Engine Receipt Scanner & Notification Auto-Capture
-- **Local OCR (Google ML Kit, offline):** Scans paper receipts and screenshots from **Touch 'n Go eWallet**, **MAE by Maybank**, **CIMB OCTO**, and **GrabPay** locally on-device with no internet connection.
-- **Cloud AI (Google Gemini):** Parses itemized bills using your own Gemini API key (`gemini-2.5-flash`, `gemini-3.5-flash-lite`) and provides a spending Q&A view.
+### 3. Unified Smart Scan & Notification Auto-Capture
+- **Auto-Routing Smart Scan:** One unified screen for **Camera**, **Gallery**, **PDF**, and **Statement Text Paste** that automatically routes to the best engine—**Google Gemini** (`gemini-2.5-flash`) with offline **Google ML Kit OCR** fallback for images, offline `StatementParser` first with Gemini fallback for text, and Gemini for PDFs.
 - **Notification Auto-Capture (opt-in, on-device):** Detects payments from **Samsung Pay / Wallet**, **Google Wallet**, Malaysian eWallets, and major Malaysian banks with 3-minute duplicate protection and **Instant Auto-Log** (with Undo / Tolong Beli actions) or **Review First** queue modes.
 
 ### 4. Bills & Savings Goals
@@ -91,7 +90,7 @@ Built exclusively for **Malaysian Ringgit (RM)** tracking. Includes an interacti
 
 Download the debug APK directly from the latest GitHub release:
 
-- **Latest Release:** [RinggitWise-v1.2.6.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.2.6)
+- **Latest Release:** [RinggitWise-v1.2.7.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.2.7)
 - **Minimum Android:** Android 8.0 (API 24)
 - **Target Android:** Android 16 (API 36)
 
