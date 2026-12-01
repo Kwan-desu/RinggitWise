@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.ringgitwise.app.data.ExportManager
@@ -123,12 +124,18 @@ fun ExportScreen(
                     enabled = selectedMonth != "all",
                     onClick = { allTime = false },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)
-                ) { Text(if (selectedMonth == "all") "Month" else formatDisplayMonth(selectedMonth)) }
+                ) {
+                    Text(
+                        if (selectedMonth == "all") "Month" else formatDisplayMonth(selectedMonth),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 SegmentedButton(
                     selected = allTime || selectedMonth == "all",
                     onClick = { allTime = true },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
-                ) { Text("All time") }
+                ) { Text("All time", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             Spacer(Modifier.height(Space.sm))
             Text(

@@ -118,11 +118,13 @@ fun CategoriesScreen(
                         }
                         FilledTonalButton(
                             onClick = { creating = true },
-                            shape = CircleShape
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.md),
+                            modifier = Modifier.height(44.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                            Spacer(Modifier.width(4.dp))
-                            Text("New")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("New", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -163,7 +165,7 @@ fun CategoriesScreen(
                         ) {
                             IconBadge(icon, color, size = 44.dp, iconSize = IconSize.md)
                             Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                                     Text(
                                         cat.name,
                                         style = MaterialTheme.typography.titleSmall,
@@ -180,7 +182,7 @@ fun CategoriesScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = color,
                                             fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
                                         )
                                     }
                                 }
@@ -333,11 +335,11 @@ fun CustomCategorySheet(
                     border = BorderStroke(1.dp, previewColor.copy(alpha = 0.4f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Space.xs)
                     ) {
-                        Icon(previewIcon, contentDescription = null, tint = previewColor, modifier = Modifier.size(16.dp))
+                        Icon(previewIcon, contentDescription = null, tint = previewColor, modifier = Modifier.size(IconSize.sm))
                         Text(
                             cleanName.ifEmpty { "Preview" },
                             style = MaterialTheme.typography.labelMedium,
@@ -374,7 +376,7 @@ fun CustomCategorySheet(
                                         categoryIconByKey(preset.iconKey),
                                         contentDescription = null,
                                         tint = presetColor,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(IconSize.sm)
                                     )
                                 },
                                 label = { Text(preset.name) },
@@ -403,7 +405,7 @@ fun CustomCategorySheet(
                     }
                 } else null,
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -451,14 +453,14 @@ fun CustomCategorySheet(
                         val selected = iconKey == key
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(Radius.button))
                                 .background(
                                     if (selected) previewColor.copy(alpha = 0.22f)
                                     else MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                                 .then(
-                                    if (selected) Modifier.border(2.dp, previewColor, RoundedCornerShape(14.dp))
+                                    if (selected) Modifier.border(2.dp, previewColor, RoundedCornerShape(Radius.button))
                                     else Modifier
                                 )
                                 .clickable(role = Role.RadioButton) { iconKey = key },
@@ -489,28 +491,33 @@ fun CustomCategorySheet(
                         )
                     }
                 },
-                shape = CircleShape,
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
+                    .height(48.dp)
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (initial == null) "Create category" else "Save changes", fontWeight = FontWeight.Bold)
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(IconSize.md))
+                Spacer(Modifier.width(Space.sm))
+                Text(
+                    if (initial == null) "Create category" else "Save changes",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             if (onDelete != null) {
                 OutlinedButton(
                     onClick = onDelete,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(Radius.button),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .height(48.dp)
                 ) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Delete category")
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(IconSize.md))
+                    Spacer(Modifier.width(Space.sm))
+                    Text("Delete category", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

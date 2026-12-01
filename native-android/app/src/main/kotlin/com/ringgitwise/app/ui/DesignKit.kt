@@ -55,6 +55,12 @@ object IconSize {
     val lg = 24.dp
 }
 
+object ButtonHeight {
+    val sm = 36.dp
+    val md = 44.dp
+    val lg = 48.dp
+}
+
 fun formatRMWhole(amount: Double): String = String.format(Locale.US, "RM %,.0f", amount)
 fun formatRMExact(amount: Double): String = String.format(Locale.US, "RM %,.2f", amount)
 
@@ -149,7 +155,7 @@ fun SectionHeader(
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
         if (actionLabel != null && onAction != null) {
@@ -239,7 +245,7 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
         IconBadge(icon, MaterialTheme.colorScheme.primary, size = 64.dp, iconSize = 30.dp)
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
@@ -247,7 +253,7 @@ fun EmptyState(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) {
+            Button(onClick = onAction, shape = RoundedCornerShape(Radius.button), modifier = Modifier.height(48.dp)) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(IconSize.md))
                 Spacer(Modifier.width(Space.sm))
                 Text(actionLabel)

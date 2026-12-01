@@ -937,10 +937,10 @@ private fun FintechBottomBar(
     onCenterAddClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 10.dp
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -976,9 +976,9 @@ private fun FintechBottomBar(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-                    modifier = Modifier.size(54.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Quick add", modifier = Modifier.size(26.dp))
+                    Icon(Icons.Default.Add, contentDescription = "Quick add", modifier = Modifier.size(24.dp))
                 }
             }
 
@@ -1384,7 +1384,7 @@ fun ChartsTab(
                                             }
                                         }
                                     }
-                                    Text(formatRM(selectedCatItem.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+                                    Text(formatRM(selectedCatItem.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     val pct = if (totalSpent > 0) (selectedCatItem.amount / totalSpent * 100).toInt() else 0
                                     Text(
                                         if (selectedCatItem.amount > 0) "$pct% • ${selectedCatItem.count} tx" else "0 transactions",
@@ -1394,7 +1394,7 @@ fun ChartsTab(
                                     Spacer(modifier = Modifier.height(4.dp))
                                     FilledTonalButton(
                                         onClick = { onAddExpenseForCategory(selectedCatItem.name) },
-                                        shape = CircleShape,
+                                        shape = RoundedCornerShape(Radius.button),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier.heightIn(min = 40.dp)
                                     ) {
@@ -1408,8 +1408,8 @@ fun ChartsTab(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.padding(top = 55.dp)
                                 ) {
-                                    Text("TOTAL SPENT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatRM(totalSpent), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                                    Text("Total spent", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formatRM(totalSpent), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                                     val countLabel = if (expenses.size == 1) "1 expense logged" else "${expenses.size} expenses logged"
                                     Text(countLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
@@ -1649,7 +1649,7 @@ fun ChartsTab(
                                             }
                                         }
                                     }
-                                    Text(formatRM(selectedCatItem.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+                                    Text(formatRM(selectedCatItem.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     val pct = if (totalSpent > 0) (selectedCatItem.amount / totalSpent * 100).toInt() else 0
                                     Text(
                                         if (selectedCatItem.amount > 0) "$pct% of spend • ${selectedCatItem.count} tx" else "0 transactions",
@@ -1659,9 +1659,9 @@ fun ChartsTab(
                                     Spacer(modifier = Modifier.height(6.dp))
                                     FilledTonalButton(
                                         onClick = { onAddExpenseForCategory(selectedCatItem.name) },
-                                        shape = CircleShape,
+                                        shape = RoundedCornerShape(Radius.button),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(28.dp)
+                                        modifier = Modifier.height(32.dp)
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(12.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -1670,8 +1670,8 @@ fun ChartsTab(
                                 }
                             } else {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("TOTAL SPENT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatRM(totalSpent), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                                    Text("Total spent", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formatRM(totalSpent), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                                     val pctBudget = if (monthlyBudget > 0) ((totalSpent / monthlyBudget) * 100).toInt() else 0
                                     Text("$pctBudget% of budget", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 }
@@ -1796,7 +1796,7 @@ fun ChartsTab(
                                 Text("Ranked Spending by Category", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("${allCategoryItems.size} categories (${customCategories.size} custom) in $selectedMonth", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(formatRM(totalSpent), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                            Text(formatRM(totalSpent), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         }
 
                         if (allCategoryItems.isEmpty()) {
@@ -1857,7 +1857,7 @@ fun ChartsTab(
                                                 }
                                             }
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(formatRM(item.amount), fontWeight = FontWeight.Black, style = MaterialTheme.typography.bodyMedium)
+                                                Text(formatRM(item.amount), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Surface(
                                                     shape = CircleShape,
@@ -1945,7 +1945,7 @@ fun ChartsTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Peak Spending: Day ${highestSpendDay.key}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    Text(formatRM(highestSpendDay.value), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Text(formatRM(highestSpendDay.value), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
                         }
@@ -2022,25 +2022,26 @@ fun ChartsTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         FilledTonalButton(
                             onClick = { showAddCustomSheet = true },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(Radius.button),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.height(34.dp)
+                            modifier = Modifier.height(36.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("New", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text("New", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(
                             onClick = onOpenCategories,
+                            shape = RoundedCornerShape(Radius.button),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.height(34.dp)
+                            modifier = Modifier.height(36.dp)
                         ) {
                             Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Manage", style = MaterialTheme.typography.labelSmall)
+                            Text("Manage", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -2133,14 +2134,14 @@ fun ChartsTab(
                                         Text(
                                             formatRM(customSpent),
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Black,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = if (customSpent > 0) color else MaterialTheme.colorScheme.onSurface
                                         )
                                         FilledTonalButton(
                                             onClick = { onAddExpenseForCategory(customCat.name) },
-                                            shape = CircleShape,
+                                            shape = RoundedCornerShape(Radius.button),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier.height(30.dp)
+                                            modifier = Modifier.height(32.dp)
                                         ) {
                                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(12.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -2444,8 +2445,8 @@ fun LedgerTab(
                             onClick = {
                                 onShareClaim(selectedRecipientFilter, claimableForSelected)
                             },
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(Radius.button),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2690,7 +2691,7 @@ fun TransactionCardItem(
                     Text(
                         text = formatRM(tx.amount),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
                         color = if (tx.type == "credit") creditTint else MaterialTheme.colorScheme.onSurface
@@ -2846,7 +2847,7 @@ fun AddExpenseSheet(
                         onClick = onScan,
                         shape = RoundedCornerShape(Radius.button),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(36.dp)
                     ) {
                         Icon(Icons.Outlined.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -3314,7 +3315,7 @@ fun ShareClaimDialog(
             // Primary Actions: WhatsApp / Apps Share & Copy
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
                 Button(
                     onClick = {
@@ -3325,26 +3326,26 @@ fun ShareClaimDialog(
                         }
                         context.startActivity(Intent.createChooser(sendIntent, "Share Claim with $displayRecipient via"))
                     },
-                    modifier = Modifier.weight(1f).height(50.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(Radius.button)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share (WhatsApp)", fontWeight = FontWeight.Bold)
+                    Text("Share (WhatsApp)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 FilledTonalButton(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("RinggitWise Claim", claimMessage))
-                        Toast.makeText(context, "Claim receipt copied to clipboard! 📋", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Claim receipt copied to clipboard", Toast.LENGTH_SHORT).show()
                     },
-                    modifier = Modifier.height(50.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(Radius.button)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy")
+                    Text("Copy", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -3352,15 +3353,15 @@ fun ShareClaimDialog(
             OutlinedButton(
                 onClick = {
                     onMarkAllSettled()
-                    Toast.makeText(context, "Marked as settled! 🎉", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Marked as settled", Toast.LENGTH_SHORT).show()
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(Radius.button)
             ) {
                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Mark as Settled (Paid Back)")
+                Text("Mark as Settled (Paid Back)", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -3877,15 +3878,15 @@ fun InteractiveImageCropperDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
                         OutlinedButton(
                             onClick = onDismiss,
-                            modifier = Modifier.weight(1f),
-                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
-                            Text("Cancel")
+                            Text("Cancel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         Button(
@@ -3920,12 +3921,12 @@ fun InteractiveImageCropperDialog(
                                     onConfirm(sourceBitmap)
                                 }
                             },
-                            modifier = Modifier.weight(1.3f),
-                            shape = CircleShape
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button)
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isCircle) "Set Avatar" else "Set Wallpaper", fontWeight = FontWeight.Bold)
+                            Text(if (isCircle) "Set Avatar" else "Set Wallpaper", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -3989,8 +3990,8 @@ fun SettingsPage(
             border = glassCardBorder()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                modifier = Modifier.padding(Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.md)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -4048,54 +4049,59 @@ fun SettingsPage(
                 if (hasCustomProfileImage && avatarBitmap != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
                         Button(
                             onClick = onAdjustProfileFraming,
-                            modifier = Modifier.weight(1.2f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Adjust Framing")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Adjust Framing", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         OutlinedButton(
                             onClick = onPickProfileImage,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
-                            Text("Change Photo")
+                            Text("Change Photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     TextButton(
                         onClick = onResetProfile,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(Radius.button)
                     ) {
-                        Text("Reset to Default RM Logo", color = MaterialTheme.colorScheme.error)
+                        Text("Reset to Default RM Logo", color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
                         Button(
                             onClick = onPickProfileImage,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(Radius.button)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Upload photo")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Upload photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         FilledTonalButton(
                             onClick = onResetProfile,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(Radius.button)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
-                            Text("Reset to RM")
+                            Text("Reset to RM", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -4105,20 +4111,20 @@ fun SettingsPage(
         // Section 2: Custom Wallpaper & Glassmorphism Card
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                modifier = Modifier.padding(Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.md)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Default.Wallpaper, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("App Wallpaper & Material You Glass", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Wallpaper & glass", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
 
                 Text(
@@ -4130,34 +4136,36 @@ fun SettingsPage(
                 if (hasCustomBackground) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
                         Button(
                             onClick = onAdjustBackgroundFraming,
-                            modifier = Modifier.weight(1.2f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Adjust Framing")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Adjust Framing", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         OutlinedButton(
                             onClick = onPickBackgroundImage,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
-                            Text("Change Image")
+                            Text("Change Image", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     FilledTonalButton(
                         onClick = onRemoveBackground,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(Radius.button),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
-                        Text("Remove Wallpaper", color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text("Remove Wallpaper", color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -4242,12 +4250,12 @@ fun SettingsPage(
                 } else {
                     Button(
                         onClick = onPickBackgroundImage,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(Radius.button)
                     ) {
                         Icon(Icons.Default.Wallpaper, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Set Custom Wallpaper")
+                        Text("Set Custom Wallpaper", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -4260,7 +4268,7 @@ fun SettingsPage(
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4367,7 +4375,7 @@ fun SettingsPage(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
@@ -4386,18 +4394,18 @@ fun SettingsPage(
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(Radius.button),
                         enabled = !isTesting && localKey.isNotBlank()
                     ) {
                         if (isTesting) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Testing...")
+                            Text("Testing...", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Test Key")
+                            Text("Test Key", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -4486,9 +4494,10 @@ fun SettingsPage(
                                             onSetGeminiModel("gemini-2.5-flash")
                                             testResult = null
                                         },
-                                        shape = RoundedCornerShape(12.dp)
+                                        modifier = Modifier.height(44.dp),
+                                        shape = RoundedCornerShape(Radius.button)
                                     ) {
-                                        Text("Switch to gemini-2.5-flash", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Switch to gemini-2.5-flash", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -4501,11 +4510,11 @@ fun SettingsPage(
         // Section 4: Budget Ceiling Card
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4526,9 +4535,10 @@ fun SettingsPage(
 
                     FilledTonalButton(
                         onClick = onEditBudget,
-                        shape = RoundedCornerShape(12.dp)
+                        modifier = Modifier.height(44.dp),
+                        shape = RoundedCornerShape(Radius.button)
                     ) {
-                        Text("Edit Limit")
+                        Text("Edit Limit", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -4537,11 +4547,11 @@ fun SettingsPage(
         // Section 4: Tolong Beli & DuitNow Payment Info
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4575,11 +4585,11 @@ fun SettingsPage(
         // Section 5: App Updates & GitHub Releases
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4680,7 +4690,7 @@ fun SettingsPage(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
                     Button(
                         onClick = {
@@ -4704,29 +4714,31 @@ fun SettingsPage(
                             }
                         },
                         enabled = !isChecking,
-                        modifier = Modifier.weight(1.2f),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(Radius.button),
+                        contentPadding = PaddingValues(horizontal = Space.sm)
                     ) {
                         if (isChecking) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Checking...")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Checking...", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check Updates")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Check Updates", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     if (availableUpdate != null && availableUpdate.hasUpdate) {
                         FilledTonalButton(
                             onClick = { onOpenUpdateModal(availableUpdate) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             Icon(Icons.Default.ArrowOutward, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("View Update")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("View Update", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -4751,11 +4763,11 @@ fun SettingsPage(
         // Section 6: Data Management & Reset
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Radius.card),
             colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             border = glassCardBorder()
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4766,13 +4778,13 @@ fun SettingsPage(
 
                 OutlinedButton(
                     onClick = onClearAllData,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(Radius.button),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Clear All Recorded Expenses")
+                    Text("Clear All Recorded Expenses", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -4946,15 +4958,16 @@ fun AppUpdateDialog(
                 // Action Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
                     if (!isDownloading) {
                         OutlinedButton(
                             onClick = onDismiss,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
-                            Text("Later")
+                            Text("Later", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
@@ -4963,12 +4976,13 @@ fun AppUpdateDialog(
                             onClick = {
                                 UpdateManager.installApk(context, downloadedFile!!)
                             },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             Icon(Icons.Default.DownloadDone, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Install Now")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Install Now", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else if (updateInfo.apkDownloadUrl != null) {
                         Button(
@@ -4994,8 +5008,9 @@ fun AppUpdateDialog(
                                 }
                             },
                             enabled = !isDownloading,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             if (isDownloading) {
                                 CircularProgressIndicator(
@@ -5003,12 +5018,12 @@ fun AppUpdateDialog(
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Downloading...")
+                                Spacer(Modifier.width(Space.xs))
+                                Text("Downloading...", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             } else {
                                 Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Download APK")
+                                Spacer(Modifier.width(Space.xs))
+                                Text("Download APK", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else {
@@ -5020,12 +5035,13 @@ fun AppUpdateDialog(
                                 context.startActivity(browserIntent)
                                 onDismiss()
                             },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(Radius.button),
+                            contentPadding = PaddingValues(horizontal = Space.sm)
                         ) {
                             Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Open in GitHub")
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Open in GitHub", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

@@ -122,14 +122,17 @@ fun HomeScreen(
             Spacer(Modifier.height(Space.xs))
             SlimProgress(fraction, accent)
             Spacer(Modifier.height(Space.lg))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                MiniStat("Today", formatRMExact(todaySpent), Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)
+            ) {
+                MiniStat("Today", formatRMExact(todaySpent), Modifier.weight(1f).fillMaxHeight())
                 if (daysRemaining > 0) {
-                    MiniStat("Safe / day", formatRMExact(dailySafeSpend), Modifier.weight(1f))
-                    MiniStat("Days left", "$daysRemaining", Modifier.weight(1f))
+                    MiniStat("Safe / day", formatRMExact(dailySafeSpend), Modifier.weight(1f).fillMaxHeight())
+                    MiniStat("Days left", "$daysRemaining", Modifier.weight(1f).fillMaxHeight())
                 } else {
-                    MiniStat("Avg / day", formatRMExact(dailySafeSpend), Modifier.weight(1f))
-                    MiniStat("Status", if (selectedMonth == "all") "All" else "Past", Modifier.weight(1f))
+                    MiniStat("Avg / day", formatRMExact(dailySafeSpend), Modifier.weight(1f).fillMaxHeight())
+                    MiniStat("Status", if (selectedMonth == "all") "All" else "Past", Modifier.weight(1f).fillMaxHeight())
                 }
             }
         }
@@ -208,8 +211,8 @@ fun HomeScreen(
                         FilledTonalButton(
                             onClick = { onPayBill(bill) },
                             shape = RoundedCornerShape(Radius.button),
-                            contentPadding = PaddingValues(horizontal = Space.lg),
-                            modifier = Modifier.heightIn(min = 40.dp)
+                            contentPadding = PaddingValues(horizontal = Space.md),
+                            modifier = Modifier.height(40.dp)
                         ) { Text("Paid") }
                     }
                     if (i < upcoming.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -279,7 +282,12 @@ private fun UpdateBanner(version: String, onOpen: () -> Unit, onDismiss: () -> U
                 Text("Update available", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text("Version $version is ready", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            Button(onClick = onOpen, shape = CircleShape) { Text("Update") }
+            Button(
+                onClick = onOpen,
+                shape = RoundedCornerShape(Radius.button),
+                modifier = Modifier.height(40.dp),
+                contentPadding = PaddingValues(horizontal = Space.md)
+            ) { Text("Update") }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Default.Close, contentDescription = "Dismiss update", tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
@@ -309,7 +317,7 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
     ) {
         Column(Modifier.padding(horizontal = Space.md, vertical = Space.md)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Space.xs))
             Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -212,7 +212,7 @@ private fun GoalDetailSheet(
             if (remaining > 0 && months != null) {
                 StatusPill("Save ${formatRMExact(remaining / months)} / month to hit ${prettyDate(goal.deadline)}", color)
             } else if (remaining <= 0) {
-                StatusPill("Goal reached. Nice one!", color)
+                StatusPill("Goal reached", color)
             }
 
             Text("Add money", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
@@ -220,10 +220,10 @@ private fun GoalDetailSheet(
                 listOf(10.0, 50.0, 100.0, 500.0).forEach { amt ->
                     FilledTonalButton(
                         onClick = { onContribute(amt) },
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 0.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) { Text("+${amt.toInt()}") }
+                        shape = RoundedCornerShape(Radius.button),
+                        contentPadding = PaddingValues(horizontal = Space.sm),
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) { Text("+${amt.toInt()}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
             OutlinedTextField(
@@ -232,7 +232,7 @@ private fun GoalDetailSheet(
                 label = { Text("Custom amount (RM)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -240,31 +240,41 @@ private fun GoalDetailSheet(
                 OutlinedButton(
                     onClick = { if (v != null && v > 0) { onContribute(-v); custom = "" } },
                     enabled = v != null && v > 0 && goal.saved > 0,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Withdraw") }
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("Withdraw", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Button(
                     onClick = { if (v != null && v > 0) { onContribute(v); custom = "" } },
                     enabled = v != null && v > 0,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Deposit") }
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("Deposit", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                OutlinedButton(onClick = onEdit, shape = CircleShape, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                OutlinedButton(
+                    onClick = onEdit,
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(IconSize.md))
-                    Spacer(Modifier.width(Space.sm)); Text("Edit")
+                    Spacer(Modifier.width(Space.sm))
+                    Text("Edit", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = { confirmDelete = true },
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(IconSize.md))
-                    Spacer(Modifier.width(Space.sm)); Text("Delete")
+                    Spacer(Modifier.width(Space.sm))
+                    Text("Delete", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -318,7 +328,7 @@ private fun GoalEditorSheet(
                 label = { Text("Goal name") }, placeholder = { Text("e.g. New phone") },
                 isError = triedSave && nameError,
                 supportingText = if (triedSave && nameError) {{ Text("Give your goal a name") }} else null,
-                singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+                singleLine = true, shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 OutlinedTextField(
@@ -327,13 +337,13 @@ private fun GoalEditorSheet(
                     isError = triedSave && targetError,
                     supportingText = if (triedSave && targetError) {{ Text("Above 0") }} else null,
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(Radius.button), modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = saved, onValueChange = { saved = it.filter { c -> c.isDigit() || c == '.' } },
                     label = { Text("Saved so far") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(Radius.button), modifier = Modifier.weight(1f)
                 )
             }
 
@@ -345,9 +355,9 @@ private fun GoalEditorSheet(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(Radius.button))
                             .background(if (sel) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .border(if (sel) 2.dp else 0.dp, if (sel) accent else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(14.dp))
+                            .border(if (sel) 2.dp else 0.dp, if (sel) accent else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(Radius.button))
                             .clickable(role = Role.RadioButton) { iconKey = key }
                             .semantics { contentDescription = "Icon $key"; selected = sel },
                         contentAlignment = Alignment.Center
@@ -378,10 +388,15 @@ private fun GoalEditorSheet(
 
             Text("Target date (optional)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                OutlinedButton(onClick = { showDatePicker = true }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp)) {
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.md),
+                    modifier = Modifier.height(44.dp)
+                ) {
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(IconSize.md))
                     Spacer(Modifier.width(Space.sm))
-                    Text(if (deadline.isBlank()) "Pick a date" else prettyDate(deadline))
+                    Text(if (deadline.isBlank()) "Pick a date" else prettyDate(deadline), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (deadline.isNotBlank()) {
                     TextButton(onClick = { deadline = "" }) { Text("Clear") }
@@ -405,9 +420,9 @@ private fun GoalEditorSheet(
                         )
                     }
                 },
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            ) { Text(if (initial == null) "Create goal" else "Save changes") }
+                shape = RoundedCornerShape(Radius.button),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) { Text(if (initial == null) "Create goal" else "Save changes", maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 

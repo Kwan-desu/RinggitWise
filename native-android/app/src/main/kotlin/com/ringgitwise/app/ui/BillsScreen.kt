@@ -245,7 +245,7 @@ private fun BillEditorSheet(
                 isError = triedSave && nameError,
                 supportingText = if (triedSave && nameError) {{ Text("Enter a name") }} else null,
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -256,7 +256,7 @@ private fun BillEditorSheet(
                 supportingText = if (triedSave && amountError) {{ Text("Enter an amount above 0") }} else null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -288,7 +288,7 @@ private fun BillEditorSheet(
                 supportingText = { Text(if (triedSave && dayError) "Pick a day from 1 to 31" else "Short months use their last day") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -338,20 +338,20 @@ private fun BillEditorSheet(
                         )
                     }
                 },
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            ) { Text(if (initial == null) "Add bill" else "Save changes") }
+                shape = RoundedCornerShape(Radius.button),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) { Text(if (initial == null) "Add bill" else "Save changes", maxLines = 1, overflow = TextOverflow.Ellipsis) }
 
             if (initial != null) {
                 OutlinedButton(
                     onClick = { confirmDelete = true },
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(Radius.button),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null)
                     Spacer(Modifier.width(Space.sm))
-                    Text("Delete bill")
+                    Text("Delete bill", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

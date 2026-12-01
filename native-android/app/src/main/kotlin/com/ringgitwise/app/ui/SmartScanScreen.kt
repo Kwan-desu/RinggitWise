@@ -313,12 +313,12 @@ fun SmartScanScreen(
                     onClick = { cameraLauncher.launch(null) },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(Radius.button),
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Camera", maxLines = 1)
+                    Spacer(Modifier.width(Space.xs))
+                    Text("Camera", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 FilledTonalButton(
                     onClick = {
@@ -326,23 +326,23 @@ fun SmartScanScreen(
                     },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(Radius.button),
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Gallery", maxLines = 1)
+                    Spacer(Modifier.width(Space.xs))
+                    Text("Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 FilledTonalButton(
                     onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(Radius.button),
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(6.dp))
-                    Text("PDF", maxLines = 1)
+                    Spacer(Modifier.width(Space.xs))
+                    Text("PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -384,7 +384,7 @@ fun SmartScanScreen(
                 onClick = { extractFromText() },
                 enabled = !isBusy && inputText.isNotBlank(),
                 shape = RoundedCornerShape(Radius.button),
-                modifier = Modifier.fillMaxWidth().height(46.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text("Extract")
             }
@@ -473,7 +473,9 @@ fun SmartScanScreen(
                             inputText = ""
                             statusText = "Applied to ledger"
                         },
-                        shape = RoundedCornerShape(Radius.button)
+                        shape = RoundedCornerShape(Radius.button),
+                        modifier = Modifier.height(40.dp),
+                        contentPadding = PaddingValues(horizontal = Space.md)
                     ) {
                         Text("Import all")
                     }

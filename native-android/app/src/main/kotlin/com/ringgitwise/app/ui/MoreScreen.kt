@@ -89,7 +89,7 @@ fun MoreScreen(
                     } else if (profileEmoji.isNotBlank() && profileEmoji != "RM") {
                         Text(profileEmoji, fontSize = 24.sp)
                     } else {
-                        Text("RM", fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("RM", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
                 Column(Modifier.weight(1f)) {
@@ -201,7 +201,7 @@ fun ThemeModeSelector(
                     val selected = themeMode == item.key
                     Surface(
                         onClick = { onSelect(item.key) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(Radius.card),
                         color = if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
@@ -218,7 +218,7 @@ fun ThemeModeSelector(
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = Space.md, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = Space.md, vertical = Space.md),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.sm)
                         ) {
@@ -257,7 +257,7 @@ fun ThemeModeSelector(
                                     Icons.Default.CheckCircle,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(IconSize.sm)
                                 )
                             }
                         }

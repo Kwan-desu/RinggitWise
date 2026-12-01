@@ -112,7 +112,7 @@ fun AutoCaptureScreen(
             ) {
                 IconBadge(Icons.Default.NotificationsActive, infoTint)
                 Column(Modifier.weight(1f)) {
-                    Text("Auto-Capture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Auto-Capture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         "Detects Malaysian banks, eWallets & Samsung Pay locally",
                         style = MaterialTheme.typography.bodySmall,
@@ -154,8 +154,8 @@ fun AutoCaptureScreen(
                     }
                     context.startActivity(intent)
                 },
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(Radius.button),
+                modifier = Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Icon(Icons.Outlined.Notifications, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                 Spacer(Modifier.width(Space.sm))
@@ -177,7 +177,7 @@ fun AutoCaptureScreen(
                         Text(
                             "Android 13+ Sideloaded APK Tip",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
@@ -193,8 +193,8 @@ fun AutoCaptureScreen(
                                 }
                                 context.startActivity(appInfo)
                             },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(Radius.button),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
                         ) {
                             Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                             Spacer(Modifier.width(Space.xs))
@@ -241,7 +241,7 @@ fun AutoCaptureScreen(
             ) {
                 IconBadge(Icons.Default.AutoMode, infoTint)
                 Column(Modifier.weight(1f)) {
-                    Text("Auto-Log via Samsung Routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Auto-Log via Samsung Routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
                         "Trigger RinggitWise automatically whenever a payment notification pops up",
                         style = MaterialTheme.typography.bodySmall,
@@ -274,10 +274,11 @@ fun AutoCaptureScreen(
                             Toast.makeText(context, "Open Settings → Modes and Routines on your Samsung phone", Toast.LENGTH_LONG).show()
                         }
                     },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("Open Routines", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text("Open Routines", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = {
@@ -285,11 +286,13 @@ fun AutoCaptureScreen(
                         cm?.setPrimaryClip(ClipData.newPlainText("RinggitWise Routine Deep Link", "ringgitwise://capture"))
                         Toast.makeText(context, "Copied ringgitwise://capture", Toast.LENGTH_SHORT).show()
                     },
-                    shape = CircleShape
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                     Spacer(Modifier.width(Space.xs))
-                    Text("Copy Link", style = MaterialTheme.typography.labelMedium)
+                    Text("Copy Link", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.height(Space.sm))
@@ -301,8 +304,8 @@ fun AutoCaptureScreen(
                     }
                     context.startActivity(intent)
                 },
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(Radius.button),
+                modifier = Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                 Spacer(Modifier.width(Space.xs))
@@ -325,12 +328,12 @@ fun AutoCaptureScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.sm)
                         ) {
-                            IconBadge(getCategoryIcon(item.category), infoTint, size = 38.dp)
+                            IconBadge(getCategoryIcon(item.category), infoTint, size = 40.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     item.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -350,7 +353,7 @@ fun AutoCaptureScreen(
                             Text(
                                 formatRMExact(item.amount),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Black
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                         Spacer(Modifier.height(Space.sm))
@@ -360,26 +363,27 @@ fun AutoCaptureScreen(
                         ) {
                             Button(
                                 onClick = { onApprovePending(item.id, false) },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
+                                shape = RoundedCornerShape(Radius.button),
+                                contentPadding = PaddingValues(horizontal = Space.sm),
+                                modifier = Modifier.weight(1f).height(40.dp)
                             ) {
-                                Text("Add", style = MaterialTheme.typography.labelMedium)
+                                Text("Add", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             FilledTonalButton(
                                 onClick = { onApprovePending(item.id, true) },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
+                                shape = RoundedCornerShape(Radius.button),
+                                contentPadding = PaddingValues(horizontal = Space.sm),
+                                modifier = Modifier.weight(1f).height(40.dp)
                             ) {
-                                Text("Tolong Beli", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Text("Tolong Beli", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = { onDismissPending(item.id) },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                shape = RoundedCornerShape(Radius.button),
+                                contentPadding = PaddingValues(horizontal = Space.sm),
+                                modifier = Modifier.weight(1f).height(40.dp)
                             ) {
-                                Text("Dismiss", style = MaterialTheme.typography.labelMedium)
+                                Text("Dismiss", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -449,7 +453,7 @@ fun AutoCaptureScreen(
                         Text(
                             "Parsed: ${formatRMExact(previewResult.amount)} • ${previewResult.title}",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             "Category: ${previewResult.category} • Method: ${previewResult.method}",
@@ -475,8 +479,8 @@ fun AutoCaptureScreen(
                             if (instantMode) "Logged sample to ledger" else "Added sample to Pending Review"
                         } else null
                     },
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(Radius.button),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
                     Icon(Icons.Default.AddTask, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                     Spacer(Modifier.width(Space.xs))
@@ -499,10 +503,10 @@ fun AutoCaptureScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search bank, eWallet, Samsung Pay...") },
+                placeholder = { Text("Search bank, eWallet, Samsung Pay") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
-                shape = CircleShape,
+                shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(Space.sm))
@@ -512,14 +516,16 @@ fun AutoCaptureScreen(
             ) {
                 OutlinedButton(
                     onClick = { onSetAllSourcesEnabled(true) },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) { Text("Enable all") }
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) { Text("Enable all", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 OutlinedButton(
                     onClick = { onSetAllSourcesEnabled(false) },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) { Text("Disable all") }
+                    shape = RoundedCornerShape(Radius.button),
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) { Text("Disable all", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
 
             Spacer(Modifier.height(Space.md))
@@ -536,7 +542,7 @@ fun AutoCaptureScreen(
                     Text(
                         group.label,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = Space.sm, bottom = Space.xs)
                     )
