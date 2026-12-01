@@ -59,6 +59,16 @@ jobs:
           echo "title=${TITLE}" >> "$GITHUB_OUTPUT"
           echo "apk=RinggitWise-${TAG}.apk" >> "$GITHUB_OUTPUT"
 
+      - name: Restore debug keystore
+        if: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
+          ls -lh "$HOME/.android/debug.keystore"
+
       - name: Build Android APK
         working-directory: native-android
         run: |
