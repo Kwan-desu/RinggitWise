@@ -18,8 +18,6 @@ import androidx.core.content.FileProvider
 import com.ringgitwise.app.data.ExportManager
 import com.ringgitwise.app.data.FinanceRepository
 import com.ringgitwise.app.data.Transaction
-import com.ringgitwise.app.ui.theme.Info
-import com.ringgitwise.app.ui.theme.Warning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -139,14 +137,16 @@ fun ExportScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        val warnTint = adaptiveWarningColor()
+        val infoTint = adaptiveInfoColor()
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            ListRow(Icons.Default.PictureAsPdf, Warning, "PDF report", "Summary, category bars and full transaction list",
+            ListRow(Icons.Default.PictureAsPdf, warnTint, "PDF report", "Summary, category bars and full transaction list",
                 onClick = { pdfLauncher.launch("ringgitwise-report-$fileTag.pdf") })
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ListRow(Icons.Default.TableChart, MaterialTheme.colorScheme.primary, "Save as CSV", "Open in Excel or Google Sheets",
                 onClick = { csvLauncher.launch("ringgitwise-$fileTag.csv") })
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Share, Info, "Share CSV", "Send via WhatsApp, email or Drive", onClick = { shareCsv() })
+            ListRow(Icons.Default.Share, infoTint, "Share CSV", "Send via WhatsApp, email or Drive", onClick = { shareCsv() })
         }
 
         SectionHeader("Backup & restore")
@@ -155,7 +155,7 @@ fun ExportScreen(
                 "Expenses, bills, goals and budget in one file",
                 onClick = { backupLauncher.launch("ringgitwise-backup-${System.currentTimeMillis() / 1000}.json") })
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Restore, Warning, "Restore from backup", "Replaces the data on this phone",
+            ListRow(Icons.Default.Restore, warnTint, "Restore from backup", "Replaces the data on this phone",
                 onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
         }
         Text(

@@ -1,8 +1,12 @@
 package com.ringgitwise.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -30,8 +34,7 @@ import com.ringgitwise.app.data.PaymentSourceGroup
 import com.ringgitwise.app.data.PaymentSourceRegistry
 import com.ringgitwise.app.data.PendingCapturedTx
 import com.ringgitwise.app.notification.AutoCaptureStore
-import com.ringgitwise.app.ui.theme.Info
-import com.ringgitwise.app.ui.theme.Warning
+import com.ringgitwise.app.notification.RoutineCaptureHelper
 
 @Composable
 fun AutoCaptureScreen(
@@ -84,9 +87,12 @@ fun AutoCaptureScreen(
         !hasAccess -> "Access Needed"
         else -> "Off"
     }
+    val infoTint = adaptiveInfoColor()
+    val warnTint = adaptiveWarningColor()
+    val okTint = adaptiveSuccessColor()
     val statusColor = when {
-        enabled && hasAccess -> MaterialTheme.colorScheme.primary
-        !hasAccess -> Warning
+        enabled && hasAccess -> okTint
+        !hasAccess -> warnTint
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -104,7 +110,7 @@ fun AutoCaptureScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.md)
             ) {
-                IconBadge(Icons.Default.NotificationsActive, Info)
+                IconBadge(Icons.Default.NotificationsActive, infoTint)
                 Column(Modifier.weight(1f)) {
                     Text("Auto-Capture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
@@ -160,8 +166,8 @@ fun AutoCaptureScreen(
                 Spacer(Modifier.height(Space.md))
                 Surface(
                     shape = RoundedCornerShape(Radius.chip),
-                    color = Warning.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, Warning.copy(alpha = 0.35f)),
+                    color = warnTint.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, warnTint.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -225,6 +231,85 @@ fun AutoCaptureScreen(
             }
         }
 
+        // 2b. Samsung Modes & Routines Integration Card
+        SectionHeader("Samsung Modes & Routines")
+        AppCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.md)
+            ) {
+                IconBadge(Icons.Default.AutoMode, infoTint)
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-Log via Samsung Routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Trigger RinggitWise automatically whenever a payment notification pops up",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.md))
+            Text(
+                "1. Open Samsung Modes & Routines → Routines → +\n" +
+                    "2. If: Notification received → pick Samsung Wallet, MAE, TnG, Grab, or banks (optional keyword: RM)\n" +
+                    "3. Then: Apps → Open an app or do an app action → RinggitWise → Auto-Log Payment\n" +
+                    "   (Or open deep link: ringgitwise://capture)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(Space.md))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)
+            ) {
+                Button(
+                    onClick = {
+                        val launch = context.packageManager.getLaunchIntentForPackage("com.samsung.android.app.routines")
+                            ?: context.packageManager.getLaunchIntentForPackage("com.samsung.android.app.routine")
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(launch)
+                        } else {
+                            Toast.makeText(context, "Open Settings → Modes and Routines on your Samsung phone", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Open Routines", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("RinggitWise Routine Deep Link", "ringgitwise://capture"))
+                        Toast.makeText(context, "Copied ringgitwise://capture", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(IconSize.sm))
+                    Spacer(Modifier.width(Space.xs))
+                    Text("Copy Link", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(Modifier.height(Space.sm))
+            FilledTonalButton(
+                onClick = {
+                    val intent = Intent(RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE).apply {
+                        setPackage(context.packageName)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(IconSize.sm))
+                Spacer(Modifier.width(Space.xs))
+                Text("Test Routine Capture Now")
+            }
+        }
+
         // 3. Pending Review Queue
         if (pendingCaptures.isNotEmpty()) {
             SectionHeader(
@@ -240,7 +325,7 @@ fun AutoCaptureScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.sm)
                         ) {
-                            IconBadge(getCategoryIcon(item.category), Info, size = 38.dp)
+                            IconBadge(getCategoryIcon(item.category), infoTint, size = 38.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     item.title,

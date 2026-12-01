@@ -22,16 +22,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
-import com.ringgitwise.app.ui.theme.Danger
-import com.ringgitwise.app.ui.theme.Warning
 import java.util.Calendar
 
 /** Colour for budget usage: calm under 75%, amber up to 100%, red when over. */
 @Composable
 fun budgetColor(fraction: Float): Color = when {
-    fraction > 1f -> Danger
-    fraction >= 0.75f -> Warning
-    else -> MaterialTheme.colorScheme.primary
+    fraction > 1f -> adaptiveDangerColor()
+    fraction >= 0.75f -> adaptiveWarningColor()
+    else -> adaptiveSuccessColor()
 }
 
 @Composable
@@ -194,16 +192,17 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.md)
                     ) {
+                        val dangerTint = adaptiveDangerColor()
                         IconBadge(
                             icon = getCategoryIcon(bill.category),
-                            tint = if (days < 0) Danger else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (days < 0) dangerTint else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Column(Modifier.weight(1f)) {
                             Text(bill.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 "${formatRMExact(bill.amount)} • ${formatDueLabel(days)}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (days < 0) Danger else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (days < 0) dangerTint else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         FilledTonalButton(

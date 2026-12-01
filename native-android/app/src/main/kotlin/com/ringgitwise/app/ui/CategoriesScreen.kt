@@ -130,9 +130,7 @@ fun CategoriesScreen(
 
             item {
                 SectionHeader(
-                    title = "Custom categories (${customCategories.size})",
-                    actionLabel = "Add custom",
-                    onAction = { creating = true }
+                    title = "Custom categories (${customCategories.size})"
                 )
             }
 

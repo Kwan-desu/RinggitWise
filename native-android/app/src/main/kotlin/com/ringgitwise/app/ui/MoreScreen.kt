@@ -317,7 +317,7 @@ fun InsightsHeader(allTransactions: List<Transaction>, monthExpenses: List<Trans
                     val up = insights.change > 0
                     StatusPill(
                         "${if (up) "+" else ""}${insights.change}% vs prior week",
-                        if (up) Danger else MaterialTheme.colorScheme.primary
+                        if (up) adaptiveDangerColor() else adaptiveSuccessColor()
                     )
                 }
             }
@@ -327,7 +327,7 @@ fun InsightsHeader(allTransactions: List<Transaction>, monthExpenses: List<Trans
                 Icon(
                     if (up) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                     contentDescription = null,
-                    tint = if (up) Danger else MaterialTheme.colorScheme.primary,
+                    tint = if (up) adaptiveDangerColor() else adaptiveSuccessColor(),
                     modifier = Modifier.size(IconSize.sm)
                 )
                 Text(
@@ -339,11 +339,11 @@ fun InsightsHeader(allTransactions: List<Transaction>, monthExpenses: List<Trans
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             val topCatIcon = insights.topCat?.let { getCategoryIcon(it) } ?: Icons.Default.Category
-            val topCatTint = insights.topCat?.let { CategoryRegistry.resolveColor(it) } ?: Warning
+            val topCatTint = insights.topCat?.let { CategoryRegistry.resolveColor(it) } ?: adaptiveWarningColor()
             InsightTile(topCatIcon, "Top category", insights.topCat ?: "—",
                 insights.topCatAmount?.let { formatRMExact(it) } ?: "No data", topCatTint, Modifier.weight(1f))
             InsightTile(Icons.Default.Storefront, "Top merchant", insights.topMerchant?.first ?: "—",
-                insights.topMerchant?.second?.let { formatRMExact(it) } ?: "No data", Info, Modifier.weight(1f))
+                insights.topMerchant?.second?.let { formatRMExact(it) } ?: "No data", adaptiveInfoColor(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             InsightTile(Icons.Default.CalendarToday, "Avg per active day", formatRMExact(insights.avgPerDay),

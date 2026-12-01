@@ -1,7 +1,13 @@
 package com.ringgitwise.app.ui
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -119,6 +125,24 @@ fun adaptiveSuccessColor(): Color =
     if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF34D399) else Color(0xFF047857)
 
 @Composable
+fun adaptiveDangerColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFF87171) else Color(0xFFDC2626)
+
+fun sanitizeDecimalInput(raw: String): String {
+    val sb = StringBuilder()
+    var seenDot = false
+    for (c in raw) {
+        if (c.isDigit()) {
+            sb.append(c)
+        } else if (c == '.' && !seenDot) {
+            seenDot = true
+            sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+@Composable
 fun glassCardBorder(): BorderStroke? {
     val isWp = LocalIsWallpaperActive.current
     return if (isWp) {
@@ -197,7 +221,7 @@ fun RinggitWiseApp(
 
     // 4 primary tabs: 0 = Home, 1 = Activity, 2 = Insights, 3 = More
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var subScreen by remember { mutableStateOf(SubScreen.NONE) }
+    var subScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var initialOpenGoalId by remember { mutableStateOf<String?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
@@ -390,23 +414,36 @@ fun RinggitWiseApp(
                             navigationIcon = {
                                 Box(
                                     modifier = Modifier
-                                        .padding(start = 12.dp, end = 8.dp)
-                                        .size(36.dp)
+                                        .padding(start = 6.dp, end = 2.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Settings"
+                                        }
                                         .clickable { subScreen = SubScreen.SETTINGS },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (avatarBitmap != null) {
-                                        Image(
-                                            bitmap = avatarBitmap.asImageBitmap(),
-                                            contentDescription = "Profile",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                        )
-                                    } else {
-                                        Text("RM", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (avatarBitmap != null) {
+                                            Image(
+                                                bitmap = avatarBitmap.asImageBitmap(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        } else if (userProfileEmoji.isNotBlank()) {
+                                            Text(userProfileEmoji, fontSize = 16.sp)
+                                        } else {
+                                            Text("RM", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                        }
                                     }
                                 }
                             },
@@ -435,7 +472,7 @@ fun RinggitWiseApp(
                                     ) {
                                         IconButton(
                                             onClick = { repository.selectMonth(getPreviousMonth(selectedMonth)) },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(44.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.ChevronLeft,
@@ -469,7 +506,7 @@ fun RinggitWiseApp(
 
                                             IconButton(
                                                 onClick = { repository.selectMonth(getNextMonth(selectedMonth)) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(44.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.ChevronRight,
@@ -976,6 +1013,10 @@ private fun BottomTabItem(
         modifier = modifier
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(16.dp))
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1354,12 +1395,12 @@ fun ChartsTab(
                                     FilledTonalButton(
                                         onClick = { onAddExpenseForCategory(selectedCatItem.name) },
                                         shape = CircleShape,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(26.dp)
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.heightIn(min = 40.dp)
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(12.dp))
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text("Log", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Log", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             } else {
@@ -1813,11 +1854,15 @@ fun ChartsTab(
                                                 Surface(
                                                     shape = CircleShape,
                                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    border = BorderStroke(1.dp, item.color.copy(alpha = 0.35f)),
-                                                    onClick = { onAddExpenseForCategory(item.name) }
+                                                    border = BorderStroke(1.dp, item.color.copy(alpha = 0.45f)),
+                                                    onClick = { onAddExpenseForCategory(item.name) },
+                                                    modifier = Modifier.heightIn(min = 40.dp)
                                                 ) {
-                                                    Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                                        Text("+ Log", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = item.color)
+                                                    Box(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text("+ Log", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                                     }
                                                 }
                                             }
@@ -2634,6 +2679,7 @@ fun TransactionCardItem(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
+                val creditTint = adaptiveSuccessColor()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = formatRM(tx.amount),
@@ -2641,15 +2687,15 @@ fun TransactionCardItem(
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                         softWrap = false,
-                        color = if (tx.type == "credit") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        color = if (tx.type == "credit") creditTint else MaterialTheme.colorScheme.onSurface
                     )
                     if (isHelp) {
-                        IconButton(onClick = onShareClaim, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onShareClaim, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Outlined.Share, contentDescription = "Share Claim", tint = infoTint, modifier = Modifier.size(18.dp))
                         }
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -2771,6 +2817,8 @@ fun AddExpenseSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = Space.xl, vertical = Space.sm)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2802,7 +2850,7 @@ fun AddExpenseSheet(
             OutlinedTextField(
                 value = amountStr,
                 onValueChange = {
-                    amountStr = it.filter { c -> c.isDigit() || c == '.' }
+                    amountStr = sanitizeDecimalInput(it)
                     if (amountError) amountError = false
                 },
                 label = { Text("Amount (RM)") },
@@ -4136,9 +4184,9 @@ fun SettingsPage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Slider(
-                                value = cardAlpha,
+                                value = cardAlpha.coerceIn(0.45f, 0.95f),
                                 onValueChange = onSetCardAlpha,
-                                valueRange = 0.15f..0.95f
+                                valueRange = 0.45f..0.95f
                             )
                         }
                     }
@@ -4168,7 +4216,10 @@ fun SettingsPage(
                                 )
                             }
                             Text(
-                                "Darkens the wallpaper behind cards to ensure white text remains sharp and readable.",
+                                if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+                                    "Darkens the wallpaper behind cards to keep text sharp and readable."
+                                else
+                                    "Softens the wallpaper behind cards to keep dark text sharp and readable.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -4411,7 +4462,7 @@ fun SettingsPage(
 
                                 Text(
                                     text = when {
-                                        isModelRetired -> "This model is retired or not supported by Google. Please switch to gemini-3.5-flash-lite."
+                                        isModelRetired -> "This model is retired or not supported by Google. Please switch to gemini-2.5-flash."
                                         isKeyInvalid -> "API key is invalid. Please make sure you copied the exact key from aistudio.google.com without spaces."
                                         else -> err.take(200)
                                     },
@@ -4419,16 +4470,16 @@ fun SettingsPage(
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
 
-                                if (isModelRetired && localModel != "gemini-3.5-flash-lite") {
+                                if (isModelRetired && localModel != "gemini-2.5-flash") {
                                     FilledTonalButton(
                                         onClick = {
-                                            localModel = "gemini-3.5-flash-lite"
-                                            onSetGeminiModel("gemini-3.5-flash-lite")
+                                            localModel = "gemini-2.5-flash"
+                                            onSetGeminiModel("gemini-2.5-flash")
                                             testResult = null
                                         },
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
-                                        Text("Switch to gemini-3.5-flash-lite", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Switch to gemini-2.5-flash", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

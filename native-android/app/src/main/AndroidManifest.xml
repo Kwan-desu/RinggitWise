@@ -32,6 +32,35 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Headless Samsung Modes & Routines / deep-link / share-sheet payment capture -->
+        <activity
+            android:name=".notification.RoutineCaptureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.ringgitwise.app.action.ROUTINE_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ringgitwise" android:host="capture" />
+                <data android:scheme="ringgitwise" android:host="log" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- Home-screen widget: today's spend, budget left, next bill -->
@@ -61,6 +90,14 @@
         <receiver
             android:name=".notification.AutoCaptureActionReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".notification.RoutineCaptureReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.ringgitwise.app.action.ROUTINE_CAPTURE" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
