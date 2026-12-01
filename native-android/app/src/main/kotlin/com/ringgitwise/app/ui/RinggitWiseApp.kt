@@ -1421,7 +1421,8 @@ fun ChartsTab(
                         // Category Chips
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             allCategoryItems.forEach { item ->
                                 val isSelected = selectedCatName.equals(item.name, ignoreCase = true)
@@ -1431,8 +1432,9 @@ fun ChartsTab(
                                     shape = CircleShape,
                                     color = if (isSelected) item.color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer,
                                     border = if (isSelected) BorderStroke(1.5.dp, item.color) else glassCardBorder(),
-                                    onClick = { selectedCatName = if (isSelected) null else item.name },
-                                    modifier = Modifier.padding(4.dp)
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { selectedCatName = if (isSelected) null else item.name }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1477,8 +1479,9 @@ fun ChartsTab(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                onClick = { showAddCustomSheet = true },
-                                modifier = Modifier.padding(4.dp)
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { showAddCustomSheet = true }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1495,8 +1498,9 @@ fun ChartsTab(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = glassCardBorder(),
-                                onClick = onOpenCategories,
-                                modifier = Modifier.padding(4.dp)
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onOpenCategories() }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1679,7 +1683,8 @@ fun ChartsTab(
                         // Category Chips
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             allCategoryItems.forEach { item ->
                                 val isSelected = selectedCatName.equals(item.name, ignoreCase = true)
@@ -1689,8 +1694,9 @@ fun ChartsTab(
                                     shape = CircleShape,
                                     color = if (isSelected) item.color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer,
                                     border = if (isSelected) BorderStroke(1.5.dp, item.color) else glassCardBorder(),
-                                    onClick = { selectedCatName = if (isSelected) null else item.name },
-                                    modifier = Modifier.padding(4.dp)
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { selectedCatName = if (isSelected) null else item.name }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1735,8 +1741,9 @@ fun ChartsTab(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                onClick = { showAddCustomSheet = true },
-                                modifier = Modifier.padding(4.dp)
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { showAddCustomSheet = true }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1753,8 +1760,9 @@ fun ChartsTab(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = glassCardBorder(),
-                                onClick = onOpenCategories,
-                                modifier = Modifier.padding(4.dp)
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onOpenCategories() }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2632,8 +2640,7 @@ fun TransactionCardItem(
                             text = cleanTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
@@ -2641,15 +2648,14 @@ fun TransactionCardItem(
                             text = "${tx.date} • ${tx.category}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
                         if (cleanMethod.isNotEmpty() || isHelp) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.padding(top = 2.dp)
                             ) {
                                 if (cleanMethod.isNotEmpty()) {
@@ -2677,7 +2683,7 @@ fun TransactionCardItem(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 val creditTint = adaptiveSuccessColor()
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2689,12 +2695,7 @@ fun TransactionCardItem(
                         softWrap = false,
                         color = if (tx.type == "credit") creditTint else MaterialTheme.colorScheme.onSurface
                     )
-                    if (isHelp) {
-                        IconButton(onClick = onShareClaim, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Share Claim", tint = infoTint, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -2729,28 +2730,36 @@ fun TransactionCardItem(
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(Radius.chip),
-                        color = if (tx.isSettled) okTint.copy(alpha = 0.14f) else warnTint.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, if (tx.isSettled) okTint.copy(alpha = 0.4f) else warnTint.copy(alpha = 0.4f)),
-                        modifier = Modifier.clickable { onToggleSettled() }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        IconButton(onClick = onShareClaim, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.Share, contentDescription = "Share Claim", tint = infoTint, modifier = Modifier.size(18.dp))
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(Radius.chip),
+                            color = if (tx.isSettled) okTint.copy(alpha = 0.14f) else warnTint.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, if (tx.isSettled) okTint.copy(alpha = 0.4f) else warnTint.copy(alpha = 0.4f)),
+                            modifier = Modifier.clickable { onToggleSettled() }
                         ) {
-                            Icon(
-                                if (tx.isSettled) Icons.Default.CheckCircle else Icons.Default.Schedule,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = if (tx.isSettled) okTint else warnTint
-                            )
-                            Text(
-                                text = if (tx.isSettled) "Settled" else "Unpaid",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (tx.isSettled) okTint else warnTint
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    if (tx.isSettled) Icons.Default.CheckCircle else Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = if (tx.isSettled) okTint else warnTint
+                                )
+                                Text(
+                                    text = if (tx.isSettled) "Settled" else "Unpaid",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (tx.isSettled) okTint else warnTint
+                                )
+                            }
                         }
                     }
                 }
