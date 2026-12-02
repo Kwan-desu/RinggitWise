@@ -19,12 +19,16 @@ object AutoCaptureStore {
     const val KEY_PENDING_JSON = "pending_captured_txs_json"
     const val KEY_FINGERPRINTS_JSON = "recent_capture_fingerprints_json"
 
-    private const val FINGERPRINT_TTL_MS = 900_000L // 15 minutes
-    private const val SAME_KEY_WINDOW_MS = 60_000L // 1 minute
-    private const val CROSS_APP_AMOUNT_WINDOW_MS = 180_000L // 3 minutes
-
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
+
+    fun notifIdFor(id: String): Int = 5100 + (id.hashCode() and 0x0FFF)
+
+    fun cancelAlert(context: Context, id: String) {
+        try {
+            NotificationManagerCompat.from(context).cancel(notifIdFor(id))
+        } catch (_: Exception) {}
+    }
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(WidgetBridge.PREFS, Context.MODE_PRIVATE)
@@ -79,6 +83,14 @@ object AutoCaptureStore {
 
     fun addPending(context: Context, captured: PendingCapturedTx) = synchronized(lock) {
         val list = loadPending(context).toMutableList()
+        val capturedCents = (captured.amount * 100.0).roundToLong()
+        val duplicatePending = list.any { existing ->
+            existing.id == captured.id || (
+                (existing.amount * 100.0).roundToLong() == capturedCents &&
+                    abs(captured.capturedAtMs - existing.capturedAtMs) <= AutoCaptureDeduplicator.CROSS_APP_AMOUNT_WINDOW_MS
+                )
+        }
+        if (duplicatePending) return@synchronized
         list.add(0, captured)
         savePendingLocked(context, list.take(50))
     }
@@ -104,6 +116,7 @@ object AutoCaptureStore {
 
     fun recordLoggedTransaction(context: Context, tx: Transaction) = synchronized(lock) {
         val list = WidgetBridge.loadTransactions(context).toMutableList()
+        if (list.any { it.id == tx.id }) return@synchronized
         list.add(0, tx)
         saveTransactionsLocked(context, list)
     }
@@ -134,33 +147,23 @@ object AutoCaptureStore {
         amount: Double,
         timestampMs: Long,
         notifKey: String,
-        sourceId: String
+        sourceId: String,
+        merchant: String = "",
+        rawSnippet: String = ""
     ): Boolean = synchronized(lock) {
-        val amountCents = (amount * 100.0).roundToLong()
         val existing = loadFingerprintsLocked(context)
-            .filter { timestampMs - it.timestampMs <= FINGERPRINT_TTL_MS }
-            .toMutableList()
-
-        val isDup = existing.any { fp ->
-            (notifKey.isNotBlank() && fp.notifKey == notifKey && abs(timestampMs - fp.timestampMs) <= SAME_KEY_WINDOW_MS) ||
-                (fp.amountCents == amountCents && abs(timestampMs - fp.timestampMs) <= CROSS_APP_AMOUNT_WINDOW_MS)
-        }
-        if (isDup) {
-            saveFingerprintsLocked(context, existing)
-            return true
-        }
-
-        existing.add(
-            0,
-            RecentCaptureFingerprint(
-                amountCents = amountCents,
-                timestampMs = timestampMs,
-                notifKey = notifKey,
-                sourceId = sourceId
-            )
+        val decision = AutoCaptureDeduplicator.evaluate(
+            existing = existing,
+            amount = amount,
+            timestampMs = timestampMs,
+            notifKey = notifKey,
+            sourceId = sourceId,
+            merchant = merchant,
+            rawSnippet = rawSnippet,
+            nowMs = System.currentTimeMillis()
         )
-        saveFingerprintsLocked(context, existing.take(30))
-        return false
+        saveFingerprintsLocked(context, decision.updatedFingerprints)
+        return decision.isDuplicate
     }
 
     private fun loadFingerprintsLocked(context: Context): List<RecentCaptureFingerprint> {
@@ -174,7 +177,7 @@ object AutoCaptureStore {
 
     private fun saveFingerprintsLocked(context: Context, list: List<RecentCaptureFingerprint>) {
         try {
-            prefs(context).edit().putString(KEY_FINGERPRINTS_JSON, json.encodeToString(list)).apply()
+            prefs(context).edit().putString(KEY_FINGERPRINTS_JSON, json.encodeToString(list)).commit()
         } catch (_: Exception) {}
     }
 }

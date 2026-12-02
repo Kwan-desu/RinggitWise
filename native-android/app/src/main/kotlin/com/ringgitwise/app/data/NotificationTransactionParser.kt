@@ -51,7 +51,10 @@ data class RecentCaptureFingerprint(
     val amountCents: Long,
     val timestampMs: Long,
     val notifKey: String,
-    val sourceId: String
+    val sourceId: String,
+    val contentHash: String = "",
+    val merchantNorm: String = "",
+    val recordedAtMs: Long = 0L
 )
 
 object PaymentSourceRegistry {
@@ -369,15 +372,37 @@ object NotificationTransactionParser {
         "payment alert", "debit alert", "card transaction"
     )
 
+    private val redactedRegex = Regex(
+        """^(?:contents hidden|sensitive notification content hidden|hidden content)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val legalSuffixRegex = Regex(
+        """\b(sdn\.?\s*bhd\.?|bhd\.?|plt|enterprise|trading|malaysia|my)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun normalizeMerchant(raw: String): String {
+        val cleaned = raw
+            .lowercase(Locale.ROOT)
+            .replace(legalSuffixRegex, " ")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned
+    }
+
     fun parse(
         packageName: String,
         title: String,
         text: String,
         bigText: String = "",
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        extraTextLines: List<String> = emptyList(),
+        subText: String = ""
     ): PendingCapturedTx? {
         val source = PaymentSourceRegistry.findByPackage(packageName) ?: return null
-        return parseWithSource(source, title, text, bigText, timestampMs)
+        return parseWithSource(source, title, text, bigText, timestampMs, extraTextLines, subText)
     }
 
     fun parseWithSource(
@@ -385,10 +410,21 @@ object NotificationTransactionParser {
         title: String,
         text: String,
         bigText: String = "",
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        extraTextLines: List<String> = emptyList(),
+        subText: String = ""
     ): PendingCapturedTx? {
-        val body = bigText.ifBlank { text }.trim()
         val cleanTitle = title.trim()
+        val fallbackLine = extraTextLines.lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val primaryBody = bigText.ifBlank { text }.trim()
+        val body = when {
+            primaryBody.isNotBlank() && amountRegex.containsMatchIn(primaryBody) -> primaryBody
+            fallbackLine.isNotBlank() && amountRegex.containsMatchIn(fallbackLine) -> fallbackLine
+            primaryBody.isNotBlank() -> primaryBody
+            fallbackLine.isNotBlank() -> fallbackLine
+            else -> subText.trim()
+        }
+        if (redactedRegex.matches(body) || redactedRegex.matches(cleanTitle)) return null
         val combined = "$cleanTitle $body".trim()
         if (combined.isBlank()) return null
 

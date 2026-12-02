@@ -74,7 +74,16 @@ object RoutineCaptureHelper {
                 else -> StatementParser.autoCategorize(resolvedTitle, text.orEmpty())
             }
             val dedupKey = "routine:${source?.id ?: "direct"}:${resolvedTitle.lowercase(Locale.ROOT)}"
-            if (AutoCaptureStore.isDuplicateAndRecord(ctx, amount, now, dedupKey, source?.id ?: "routine")) {
+            if (AutoCaptureStore.isDuplicateAndRecord(
+                    context = ctx,
+                    amount = amount,
+                    timestampMs = now,
+                    notifKey = dedupKey,
+                    sourceId = source?.id ?: "routine",
+                    merchant = resolvedTitle,
+                    rawSnippet = text.orEmpty()
+                )
+            ) {
                 return CaptureOutcome(false, "Already logged recently")
             }
             val tx = Transaction(
@@ -106,7 +115,16 @@ object RoutineCaptureHelper {
             )
             if (parsed != null) {
                 val dedupKey = "routine:${source.id}:${parsed.title.lowercase(Locale.ROOT)}"
-                if (AutoCaptureStore.isDuplicateAndRecord(ctx, parsed.amount, now, dedupKey, source.id)) {
+                if (AutoCaptureStore.isDuplicateAndRecord(
+                        context = ctx,
+                        amount = parsed.amount,
+                        timestampMs = now,
+                        notifKey = dedupKey,
+                        sourceId = source.id,
+                        merchant = parsed.title,
+                        rawSnippet = parsed.rawSnippet
+                    )
+                ) {
                     return CaptureOutcome(false, "Already logged recently")
                 }
                 val tx = parsed.toTransaction(asTolongBeli = tolongBeli).copy(
@@ -120,7 +138,16 @@ object RoutineCaptureHelper {
             val fallbackTx = StatementParser.parseFinancialText(combinedText).firstOrNull { it.amount > 0 }
             if (fallbackTx != null) {
                 val dedupKey = "routine:text:${fallbackTx.title.lowercase(Locale.ROOT)}"
-                if (AutoCaptureStore.isDuplicateAndRecord(ctx, fallbackTx.amount, now, dedupKey, "routine")) {
+                if (AutoCaptureStore.isDuplicateAndRecord(
+                        context = ctx,
+                        amount = fallbackTx.amount,
+                        timestampMs = now,
+                        notifKey = dedupKey,
+                        sourceId = "routine",
+                        merchant = fallbackTx.title,
+                        rawSnippet = combinedText
+                    )
+                ) {
                     return CaptureOutcome(false, "Already logged recently")
                 }
                 val tx = fallbackTx.copy(

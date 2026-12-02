@@ -38,52 +38,104 @@ class PaymentNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        if (sbn.packageName == packageName) return
-
-        val flags = sbn.notification.flags
-        if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
-
         val ctx = applicationContext
         if (!AutoCaptureStore.isEnabled(ctx)) return
-
-        val source = PaymentSourceRegistry.findByPackage(sbn.packageName) ?: return
-        if (source.id in AutoCaptureStore.getDisabledSources(ctx)) return
-
-        val extras = sbn.notification.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-
-        val captured = NotificationTransactionParser.parseWithSource(
-            source = source,
-            title = title,
-            text = text,
-            bigText = bigText,
-            timestampMs = sbn.postTime
-        ) ?: return
-
-        val notifKey = sbn.key ?: "${sbn.packageName}:${sbn.id}"
-        if (AutoCaptureStore.isDuplicateAndRecord(ctx, captured.amount, sbn.postTime, notifKey, source.id)) {
-            return
-        }
-
-        if (AutoCaptureStore.isInstantMode(ctx)) {
-            val tx = captured.toTransaction()
-            AutoCaptureStore.recordLoggedTransaction(ctx, tx)
-            WidgetBridge.requestRefresh(ctx)
-            postInstantAlert(ctx, tx)
-        } else {
-            AutoCaptureStore.addPending(ctx, captured)
-            postReviewAlert(ctx, captured)
-        }
+        processNotification(ctx, sbn, maxAgeMs = LIVE_MAX_AGE_MS)
     }
 
     companion object {
         const val CHANNEL_ID = "auto_capture_alerts"
+        private const val LIVE_MAX_AGE_MS = 600_000L // 10 min: ignore stale replayed alerts on reconnect
+        private const val ROUTINE_SCAN_MAX_AGE_MS = 900_000L // 15 min: ignore hours-old alerts in shade
+
+        private val ignoredCategories = setOf(
+            Notification.CATEGORY_PROGRESS,
+            Notification.CATEGORY_SERVICE,
+            Notification.CATEGORY_PROMO,
+            Notification.CATEGORY_TRANSPORT,
+            Notification.CATEGORY_CALL,
+            Notification.CATEGORY_ALARM,
+            Notification.CATEGORY_NAVIGATION,
+            Notification.CATEGORY_SYSTEM
+        )
 
         @Volatile
         private var activeInstance: WeakReference<PaymentNotificationListener>? = null
+
+        /**
+         * Unified notification processor for both live NotificationListenerService callbacks
+         * and Samsung Modes & Routines active-notification scans.
+         */
+        private fun processNotification(
+            ctx: Context,
+            sbn: StatusBarNotification,
+            maxAgeMs: Long,
+            disabledSources: Set<String>? = null
+        ): Transaction? {
+            if (sbn.packageName == ctx.packageName) return null
+
+            val notif = sbn.notification ?: return null
+            val flags = notif.flags
+            if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+            if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
+            if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return null
+            if (notif.category != null && notif.category in ignoredCategories) return null
+
+            val now = System.currentTimeMillis()
+            if (maxAgeMs > 0L && sbn.postTime > 0L && now - sbn.postTime > maxAgeMs) {
+                return null
+            }
+
+            val source = PaymentSourceRegistry.findByPackage(sbn.packageName) ?: return null
+            val disabled = disabledSources ?: AutoCaptureStore.getDisabledSources(ctx)
+            if (source.id in disabled) return null
+
+            val extras = notif.extras ?: return null
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+            val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+            val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.mapNotNull { it?.toString()?.trim() }
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+
+            val eventTimeMs = sbn.postTime.takeIf { it > 0L } ?: now
+            val captured = NotificationTransactionParser.parseWithSource(
+                source = source,
+                title = title,
+                text = text,
+                bigText = bigText,
+                timestampMs = eventTimeMs,
+                extraTextLines = textLines,
+                subText = subText
+            ) ?: return null
+
+            val notifKey = sbn.key ?: "${sbn.packageName}:${sbn.id}"
+            if (AutoCaptureStore.isDuplicateAndRecord(
+                    context = ctx,
+                    amount = captured.amount,
+                    timestampMs = eventTimeMs,
+                    notifKey = notifKey,
+                    sourceId = source.id,
+                    merchant = captured.title,
+                    rawSnippet = captured.rawSnippet
+                )
+            ) {
+                return null
+            }
+
+            val tx = captured.toTransaction()
+            if (AutoCaptureStore.isInstantMode(ctx)) {
+                AutoCaptureStore.recordLoggedTransaction(ctx, tx)
+                WidgetBridge.requestRefresh(ctx)
+                postInstantAlert(ctx, tx)
+            } else {
+                AutoCaptureStore.addPending(ctx, captured)
+                postReviewAlert(ctx, captured)
+            }
+            return tx
+        }
 
         /**
          * Called by Samsung Modes & Routines (via RoutineCaptureHelper) to immediately scan
@@ -96,42 +148,8 @@ class PaymentNotificationListener : NotificationListenerService() {
 
             val sorted = active.sortedByDescending { it.postTime }
             for (sbn in sorted) {
-                if (sbn.packageName == ctx.packageName) continue
-                val flags = sbn.notification.flags
-                if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
-                if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) continue
-
-                val source = PaymentSourceRegistry.findByPackage(sbn.packageName) ?: continue
-                if (source.id in disabled) continue
-
-                val extras = sbn.notification.extras ?: continue
-                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-                val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-                val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-
-                val captured = NotificationTransactionParser.parseWithSource(
-                    source = source,
-                    title = title,
-                    text = text,
-                    bigText = bigText,
-                    timestampMs = sbn.postTime
-                ) ?: continue
-
-                val notifKey = sbn.key ?: "${sbn.packageName}:${sbn.id}"
-                if (AutoCaptureStore.isDuplicateAndRecord(ctx, captured.amount, sbn.postTime, notifKey, source.id)) {
-                    continue
-                }
-
-                val tx = captured.toTransaction()
-                if (AutoCaptureStore.isInstantMode(ctx)) {
-                    AutoCaptureStore.recordLoggedTransaction(ctx, tx)
-                    WidgetBridge.requestRefresh(ctx)
-                    postInstantAlert(ctx, tx)
-                } else {
-                    AutoCaptureStore.addPending(ctx, captured)
-                    postReviewAlert(ctx, captured)
-                }
-                return tx
+                val tx = processNotification(ctx, sbn, maxAgeMs = ROUTINE_SCAN_MAX_AGE_MS, disabledSources = disabled)
+                if (tx != null) return tx
             }
             return null
         }
@@ -140,7 +158,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         if (!canPostAlerts(ctx)) return
         ensureChannel(ctx)
 
-        val notifId = 5100 + (tx.id.hashCode() and 0x0FFF)
+        val notifId = AutoCaptureStore.notifIdFor(tx.id)
         val tapIntent = PendingIntent.getActivity(
             ctx,
             notifId * 10 + 1,
@@ -189,7 +207,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         if (!canPostAlerts(ctx)) return
         ensureChannel(ctx)
 
-        val notifId = 5100 + (captured.id.hashCode() and 0x0FFF)
+        val notifId = AutoCaptureStore.notifIdFor(captured.id)
         val tapIntent = PendingIntent.getActivity(
             ctx,
             notifId * 10 + 1,
