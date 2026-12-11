@@ -2,23 +2,48 @@ package com.ringgitwise.app.notification
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 
 /**
- * Headless translucent activity triggered by:
- *  - Samsung Modes & Routines ("Open an app or do an app action" -> "Auto-Log Payment")
+ * Headless translucent activity for manual capture triggers:
+ *  - App shortcut ("Auto-Log Payment")
  *  - Deep links: ringgitwise://capture or ringgitwise://log?amount=...&title=...&source=...
  *  - Android Share Sheet (ACTION_SEND text/plain)
  *
- * Captures the payment immediately and finishes without stealing focus.
+ * Runs in an isolated task (empty taskAffinity, singleInstance, excludeFromRecents, no animation)
+ * so manual invocations never clobber or close the main RinggitWise task.
+ * Automatic background capture is handled by PaymentNotificationListener and RoutineCaptureReceiver.
  */
 class RoutineCaptureActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        disableTransitions()
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
         finish()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+        finish()
+    }
+
+    override fun finish() {
+        super.finish()
+        disableTransitions()
+    }
+
+    private fun disableTransitions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

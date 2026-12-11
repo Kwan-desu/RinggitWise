@@ -35,6 +35,7 @@ import com.ringgitwise.app.data.PaymentSourceRegistry
 import com.ringgitwise.app.data.PendingCapturedTx
 import com.ringgitwise.app.notification.AutoCaptureStore
 import com.ringgitwise.app.notification.RoutineCaptureHelper
+import com.ringgitwise.app.notification.RoutineCaptureReceiver
 
 @Composable
 fun AutoCaptureScreen(
@@ -231,8 +232,8 @@ fun AutoCaptureScreen(
             }
         }
 
-        // 2b. Samsung Modes & Routines Integration Card
-        SectionHeader("Samsung Modes & Routines")
+        // 2b. Background Capture & Automation Card
+        SectionHeader("Background Capture & Automation")
         AppCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -241,9 +242,9 @@ fun AutoCaptureScreen(
             ) {
                 IconBadge(Icons.Default.AutoMode, infoTint)
                 Column(Modifier.weight(1f)) {
-                    Text("Auto-Log via Samsung Routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Pure Background Auto-Capture", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Trigger RinggitWise automatically whenever a payment notification pops up",
+                        "Logs payments silently via Notification Access without closing or interrupting your current app",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -251,10 +252,9 @@ fun AutoCaptureScreen(
             }
             Spacer(Modifier.height(Space.md))
             Text(
-                "1. Open Samsung Modes & Routines → Routines → +\n" +
-                    "2. If: Notification received → pick Samsung Wallet, MAE, TnG, Grab, or banks (optional keyword: RM)\n" +
-                    "3. Then: Apps → Open an app or do an app action → RinggitWise → Auto-Log Payment\n" +
-                    "   (Or open deep link: ringgitwise://capture)",
+                "• Recommended: Enable Notification Access + Auto-Capture above. RinggitWise listens in the background as payment notifications arrive — no Samsung Routine needed.\n" +
+                    "• Avoid Samsung Routine \"Open app\" actions on payment alerts: launching an Activity on every payment interrupts or closes your foreground app. Reserve ringgitwise://capture or the app shortcut for manual triggers only.\n" +
+                    "• Broadcast automation (Tasker / MacroDroid): Send an explicit background broadcast to action ${RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE} (no Activity launched).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -263,27 +263,29 @@ fun AutoCaptureScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
-                Button(
+                OutlinedButton(
                     onClick = {
-                        val launch = context.packageManager.getLaunchIntentForPackage("com.samsung.android.app.routines")
-                            ?: context.packageManager.getLaunchIntentForPackage("com.samsung.android.app.routine")
-                        if (launch != null) {
-                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(launch)
-                        } else {
-                            Toast.makeText(context, "Open Settings → Modes and Routines on your Samsung phone", Toast.LENGTH_LONG).show()
-                        }
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(
+                            ClipData.newPlainText(
+                                "RinggitWise Broadcast Action",
+                                RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE
+                            )
+                        )
+                        Toast.makeText(context, "Copied broadcast action", Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(Radius.button),
                     contentPadding = PaddingValues(horizontal = Space.sm),
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    Text("Open Routines", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(IconSize.sm))
+                    Spacer(Modifier.width(Space.xs))
+                    Text("Copy Broadcast", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("RinggitWise Routine Deep Link", "ringgitwise://capture"))
+                        cm?.setPrimaryClip(ClipData.newPlainText("RinggitWise Manual Deep Link", "ringgitwise://capture"))
                         Toast.makeText(context, "Copied ringgitwise://capture", Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(Radius.button),
@@ -292,24 +294,23 @@ fun AutoCaptureScreen(
                 ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                     Spacer(Modifier.width(Space.xs))
-                    Text("Copy Link", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Copy Deep Link", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.height(Space.sm))
             FilledTonalButton(
                 onClick = {
-                    val intent = Intent(RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE).apply {
-                        setPackage(context.packageName)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
+                    context.sendBroadcast(
+                        Intent(context, RoutineCaptureReceiver::class.java)
+                            .setAction(RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE)
+                    )
                 },
                 shape = RoundedCornerShape(Radius.button),
                 modifier = Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(IconSize.sm))
                 Spacer(Modifier.width(Space.xs))
-                Text("Test Routine Capture Now")
+                Text("Test Background Capture Now")
             }
         }
 

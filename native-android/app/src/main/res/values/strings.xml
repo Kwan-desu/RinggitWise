@@ -2,5 +2,5 @@
     <string name="app_name">RinggitWise</string>
     <string name="widget_description">Today\'s spend, budget left and your next bill</string>
     <string name="shortcut_routine_short">Auto-Log Payment</string>
-    <string name="shortcut_routine_long">Auto-Log Last Payment (Samsung Routine)</string>
+    <string name="shortcut_routine_long">Auto-Log Last Payment</string>
 </resources>

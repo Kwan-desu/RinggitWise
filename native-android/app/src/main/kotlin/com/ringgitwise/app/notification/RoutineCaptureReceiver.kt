@@ -3,14 +3,18 @@ package com.ringgitwise.app.notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 
 /**
- * Exported broadcast receiver for Samsung Good Lock Routines+, Tasker, or MacroDroid.
+ * Exported background broadcast receiver for Tasker, MacroDroid, Samsung Good Lock Routines+,
+ * and the in-app background capture test button.
+ *
+ * Runs purely in the background without launching any Activity or interrupting the foreground app.
  *
  * Action: com.ringgitwise.app.action.ROUTINE_CAPTURE
  * Optional extras: amount (Double/String), title/merchant (String), text/raw_text (String),
  * source (String), category (String), method (String), note (String), instant (Boolean),
- * tolong_beli (Boolean).
+ * tolong_beli (Boolean), silent (Boolean — suppress feedback Toast when true).
  * If no extras are passed, scans active status-bar payment notifications and logs the latest one.
  */
 class RoutineCaptureReceiver : BroadcastReceiver() {
@@ -22,7 +26,7 @@ class RoutineCaptureReceiver : BroadcastReceiver() {
                 ?: intent.getStringExtra("amount")?.toDoubleOrNull()
         } else null
 
-        RoutineCaptureHelper.handlePayload(
+        val outcome = RoutineCaptureHelper.handlePayload(
             context = context.applicationContext,
             amount = amount,
             title = intent.getStringExtra("title") ?: intent.getStringExtra("merchant"),
@@ -34,5 +38,12 @@ class RoutineCaptureReceiver : BroadcastReceiver() {
             instant = intent.getBooleanExtra("instant", AutoCaptureStore.isInstantMode(context.applicationContext)),
             tolongBeli = intent.getBooleanExtra("tolong_beli", false)
         )
+        if (!intent.getBooleanExtra(EXTRA_SILENT, false)) {
+            Toast.makeText(context.applicationContext, outcome.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    companion object {
+        const val EXTRA_SILENT = "silent"
     }
 }

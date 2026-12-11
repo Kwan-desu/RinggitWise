@@ -37,14 +37,17 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Headless Samsung Modes & Routines / deep-link / share-sheet payment capture -->
+        <!-- Manual deep-link / app-shortcut / share-sheet payment capture (isolated task so it never clobbers MainActivity) -->
         <activity
             android:name=".notification.RoutineCaptureActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:finishOnTaskLaunch="true"
             android:noHistory="true"
-            android:launchMode="singleTask"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.RinggitWise.Headless">
             <intent-filter>
                 <action android:name="com.ringgitwise.app.action.ROUTINE_CAPTURE" />
                 <category android:name="android.intent.category.DEFAULT" />
