@@ -303,6 +303,7 @@ fun RinggitWiseApp(
                                 onOpenGoals = { screen = SubScreen.GOALS },
                                 onOpenGoal = { openGoalId = it.id; screen = SubScreen.GOALS },
                                 onOpenActivity = { openActivity() },
+                                onOpenService = { openActivity(ActivityFilter(kind = ActivityFilter.SPENT, service = it.id)) },
                                 onOpenClaims = { openActivity(ActivityFilter(kind = ActivityFilter.OWED)) },
                                 onOpenCaptures = { screen = SubScreen.AUTO_CAPTURE },
                                 onOpenExport = { screen = SubScreen.EXPORT },

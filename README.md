@@ -39,6 +39,7 @@ Sample data.
 - Share the receipt as an image. It is marked as a personal record, not proof of payment.
 
 ### 2. Insights
+- Swipe the spending card on Home to see each bank, eWallet, card or cash on its own. Tap one to see its payments.
 - One daily spending chart, plus ranked lists of categories and payment methods. Custom categories keep their own icon and colour.
 - Refunds, money in and transfers don't count as spending.
 
