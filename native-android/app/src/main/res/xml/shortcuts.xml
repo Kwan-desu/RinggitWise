@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="routine_auto_log"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_routine_short"
+        android:shortcutLongLabel="@string/shortcut_routine_long">
+        <intent
+            android:action="com.ringgitwise.app.action.ROUTINE_CAPTURE"
+            android:targetPackage="com.ringgitwise.app"
+            android:targetClass="com.ringgitwise.app.notification.RoutineCaptureActivity" />
+    </shortcut>
+</shortcuts>

@@ -20,11 +20,17 @@ object AutoCaptureStore {
     const val KEY_PENDING_JSON = "pending_captured_txs_json"
     const val KEY_FINGERPRINTS_JSON = "recent_capture_fingerprints_json"
 
-    private const val FINGERPRINT_TTL_MS = 900_000L // 15 minutes
-
     private val json = Json { ignoreUnknownKeys = true }
     /** Shared with the app so a capture and an edit can never overwrite each other. */
     private val lock = TransactionStore.lock
+
+    fun notifIdFor(id: String): Int = 5100 + (id.hashCode() and 0x0FFF)
+
+    fun cancelAlert(context: Context, id: String) {
+        try {
+            NotificationManagerCompat.from(context).cancel(notifIdFor(id))
+        } catch (_: Exception) {}
+    }
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(WidgetBridge.PREFS, Context.MODE_PRIVATE)
@@ -79,6 +85,15 @@ object AutoCaptureStore {
 
     fun addPending(context: Context, captured: PendingCapturedTx) = synchronized(lock) {
         val list = loadPending(context).toMutableList()
+        val capturedCents = (captured.amount * 100.0).roundToLong()
+        val duplicatePending = list.any { existing ->
+            existing.id == captured.id || (
+                (existing.amount * 100.0).roundToLong() == capturedCents &&
+                    existing.sourceId != captured.sourceId &&
+                    abs(captured.capturedAtMs - existing.capturedAtMs) <= AutoCaptureDeduplicator.CROSS_APP_AMOUNT_WINDOW_MS
+                )
+        }
+        if (duplicatePending) return@synchronized
         list.add(0, captured)
         savePendingLocked(context, list.take(50))
     }
@@ -103,7 +118,7 @@ object AutoCaptureStore {
     }
 
     fun recordLoggedTransaction(context: Context, tx: Transaction) {
-        TransactionStore.mutate(context) { listOf(tx) + it }
+        TransactionStore.mutate(context) { list -> if (list.any { it.id == tx.id }) list else listOf(tx) + list }
     }
 
     fun undoLoggedTransaction(context: Context, txId: String) {
@@ -123,50 +138,22 @@ object AutoCaptureStore {
         amount: Double,
         timestampMs: Long,
         notifKey: String,
-        sourceId: String
+        sourceId: String,
+        merchant: String = "",
+        rawSnippet: String = ""
     ): Boolean = synchronized(lock) {
-        val amountCents = (amount * 100.0).roundToLong()
-        val existing = loadFingerprintsLocked(context)
-            .filter { timestampMs - it.timestampMs <= FINGERPRINT_TTL_MS }
-            .toMutableList()
-
-        val isDup = isDuplicate(existing, amountCents, timestampMs, notifKey, sourceId)
-        if (isDup) {
-            saveFingerprintsLocked(context, existing)
-            return true
-        }
-
-        existing.add(
-            0,
-            RecentCaptureFingerprint(
-                amountCents = amountCents,
-                timestampMs = timestampMs,
-                notifKey = notifKey,
-                sourceId = sourceId
-            )
+        val decision = AutoCaptureDeduplicator.evaluate(
+            existing = loadFingerprintsLocked(context),
+            amount = amount,
+            timestampMs = timestampMs,
+            notifKey = notifKey,
+            sourceId = sourceId,
+            merchant = merchant,
+            rawSnippet = rawSnippet,
+            nowMs = System.currentTimeMillis()
         )
-        saveFingerprintsLocked(context, existing.take(30))
-        return false
-    }
-
-    /**
-     * One payment often raises two notifications: the wallet's and the bank's. Those come from
-     * different apps. Two equal payments in the same app are real, unless they are seconds apart
-     * or re-post the same notification.
-     */
-    fun isDuplicate(
-        existing: List<RecentCaptureFingerprint>,
-        amountCents: Long,
-        timestampMs: Long,
-        notifKey: String,
-        sourceId: String
-    ): Boolean = existing.any { fp ->
-        val gap = abs(timestampMs - fp.timestampMs)
-        fp.amountCents == amountCents && when {
-            fp.sourceId != sourceId -> gap <= 180_000L
-            notifKey.isNotBlank() && fp.notifKey == notifKey -> gap <= 60_000L
-            else -> gap <= 5_000L
-        }
+        saveFingerprintsLocked(context, decision.updatedFingerprints)
+        decision.isDuplicate
     }
 
     private fun loadFingerprintsLocked(context: Context): List<RecentCaptureFingerprint> {
@@ -180,7 +167,7 @@ object AutoCaptureStore {
 
     private fun saveFingerprintsLocked(context: Context, list: List<RecentCaptureFingerprint>) {
         try {
-            prefs(context).edit().putString(KEY_FINGERPRINTS_JSON, json.encodeToString(list)).apply()
+            prefs(context).edit().putString(KEY_FINGERPRINTS_JSON, json.encodeToString(list)).commit()
         } catch (_: Exception) {}
     }
 }

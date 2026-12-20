@@ -1,6 +1,6 @@
 package com.ringgitwise.app.data
 
-import com.ringgitwise.app.notification.AutoCaptureStore
+import com.ringgitwise.app.notification.AutoCaptureDeduplicator
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -79,12 +79,22 @@ class NotificationParserTest {
     }
 
     @Test fun duplicateGuard() {
-        val first = listOf(RecentCaptureFingerprint(500, 1_000_000, "k1", "mae"))
-        fun dup(amount: Long, gap: Long, key: String, src: String) =
-            AutoCaptureStore.isDuplicate(first, amount, 1_000_000 + gap, key, src)
-        assertTrue("wallet and bank both report one payment", dup(500, 20_000, "k2", "samsung_pay"))
-        assertTrue("same notification posted again", dup(500, 20_000, "k1", "mae"))
-        assertFalse("two RM 5 purchases in one app", dup(500, 40_000, "k2", "mae"))
-        assertFalse("reused notification with a new amount", dup(700, 20_000, "k1", "mae"))
+        val start = 1_764_600_000_000L
+        fun check(seen: List<RecentCaptureFingerprint>, amount: Double, at: Long, key: String, src: String, shop: String) =
+            AutoCaptureDeduplicator.evaluate(seen, amount, at, key, src, shop, nowMs = at)
+        val seen = check(emptyList(), 5.0, start, "k1", "mae", "Kedai A").updatedFingerprints
+        fun dup(amount: Double, gap: Long, key: String, src: String, shop: String = "Kedai A") =
+            check(seen, amount, start + gap, key, src, shop).isDuplicate
+        assertTrue("wallet and bank both report one payment", dup(5.0, 20_000, "k2", "samsung_pay"))
+        assertTrue("same notification posted again", dup(5.0, 20_000, "k1", "mae"))
+        assertFalse("RM 5 at two shops in one app", dup(5.0, 40_000, "k2", "mae", "Bakery B"))
+        assertFalse("reused notification with a new amount", dup(7.0, 20_000, "k1", "mae"))
+    }
+
+    @Test fun groupedAndHiddenNotifications() {
+        val tng = PaymentSourceRegistry.sources.first { it.id == "tng" }
+        val grouped = NotificationTransactionParser.parseWithSource(tng, "Touch 'n Go", "2 new messages", extraTextLines = listOf("You have paid RM18.50 to Pelita"))
+        assertEquals(18.5, grouped!!.amount, 0.0)
+        assertNull(NotificationTransactionParser.parseWithSource(tng, "", "Sensitive notification content hidden"))
     }
 }

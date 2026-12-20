@@ -1,5 +1,8 @@
 package com.ringgitwise.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -23,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ringgitwise.app.data.*
 import com.ringgitwise.app.notification.AutoCaptureStore
+import com.ringgitwise.app.notification.RoutineCaptureHelper
+import com.ringgitwise.app.notification.RoutineCaptureReceiver
 
 @Composable
 fun AutoCaptureScreen(
@@ -125,6 +130,7 @@ fun AutoCaptureScreen(
         }
 
         SourceList(disabled, repository)
+        Automation()
         ParserTest()
     }
 
@@ -213,6 +219,34 @@ private fun SourceList(disabled: Set<String>, repository: FinanceRepository) {
                 }
             }
         }
+    }
+}
+
+/** Samsung Modes and Routines, Tasker and MacroDroid can all ask for a capture. */
+@Composable
+private fun Automation() {
+    val context = LocalContext.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    SectionHeader("Routines and automation", actionLabel = if (open) "Close" else "Set up", onAction = { open = !open })
+    if (!open) return
+    fun copy(label: String, value: String) {
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText(label, value))
+    }
+    AppCard {
+        Text(
+            "You don't need this if notification access is on: payments are found in the background. " +
+                "Use it to save the latest payment from Samsung Routines, Tasker or MacroDroid.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(Space.md))
+        FilledTonalButton(
+            onClick = {
+                context.sendBroadcast(Intent(context, RoutineCaptureReceiver::class.java).setAction(RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE))
+            },
+            shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("Find the latest payment now") }
+        TextButton(onClick = { copy("RinggitWise broadcast", RoutineCaptureHelper.ACTION_ROUTINE_CAPTURE) }) { Text("Copy broadcast action (Tasker, MacroDroid)") }
+        TextButton(onClick = { copy("RinggitWise link", "ringgitwise://capture") }) { Text("Copy link (opens briefly over other apps)") }
     }
 }
 

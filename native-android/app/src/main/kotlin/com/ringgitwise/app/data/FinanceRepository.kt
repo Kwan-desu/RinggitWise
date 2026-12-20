@@ -951,6 +951,7 @@ $ledgerContext
 
     fun approvePendingCapture(id: String, asTolongBeli: Boolean = false) {
         val removed = AutoCaptureStore.removePending(context, id) ?: return
+        AutoCaptureStore.cancelAlert(context, id)
         _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
         addTransaction(removed.toTransaction(asTolongBeli = asTolongBeli))
     }
@@ -958,18 +959,21 @@ $ledgerContext
     fun approveAllPendingCaptures() {
         val all = AutoCaptureStore.loadPending(context)
         if (all.isEmpty()) return
+        all.forEach { AutoCaptureStore.cancelAlert(context, it.id) }
         AutoCaptureStore.clearPending(context)
         _pendingCapturedTxs.value = emptyList()
         addMultipleTransactions(all.map { it.toTransaction() })
     }
 
     fun dismissAllPendingCaptures() {
+        AutoCaptureStore.loadPending(context).forEach { AutoCaptureStore.cancelAlert(context, it.id) }
         AutoCaptureStore.clearPending(context)
         _pendingCapturedTxs.value = emptyList()
     }
 
     fun dismissPendingCapture(id: String) {
         AutoCaptureStore.removePending(context, id)
+        AutoCaptureStore.cancelAlert(context, id)
         _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
     }
 
