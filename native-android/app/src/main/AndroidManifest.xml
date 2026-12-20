@@ -7,6 +7,8 @@
 
     <application
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -27,10 +29,43 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Manual deep-link / app-shortcut / share-sheet payment capture (isolated task so it never clobbers MainActivity) -->
+        <activity
+            android:name=".notification.RoutineCaptureActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.RinggitWise.Headless">
+            <intent-filter>
+                <action android:name="com.ringgitwise.app.action.ROUTINE_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ringgitwise" android:host="capture" />
+                <data android:scheme="ringgitwise" android:host="log" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
@@ -41,6 +76,8 @@
             android:label="RinggitWise">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -61,6 +98,14 @@
         <receiver
             android:name=".notification.AutoCaptureActionReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".notification.RoutineCaptureReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.ringgitwise.app.action.ROUTINE_CAPTURE" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

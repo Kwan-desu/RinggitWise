@@ -11,7 +11,7 @@ import java.util.Locale
  */
 @Serializable
 data class RecurringBill(
-    val id: String = "bill_${System.currentTimeMillis()}_${(1000..9999).random()}",
+    val id: String = newId("bill"),
     val name: String,
     val amount: Double,
     val category: String = "Utilities & Bills",
@@ -21,13 +21,19 @@ data class RecurringBill(
     val dueMonth: Int = 1,
     val remindDaysBefore: Int = 2,
     val lastPaidPeriod: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    /** First period this bill is tracked from, so missed periods stay overdue. */
+    val startPeriod: String = "",
+    /** Value of [lastPaidPeriod] before the latest payment, so it can be undone. */
+    val previousPaidPeriod: String = "",
+    /** Expense logged by the latest payment, removed again on undo. */
+    val lastPaidTxId: String = ""
 )
 
 /** A savings goal shown with a progress ring. */
 @Serializable
 data class SavingsGoal(
-    val id: String = "goal_${System.currentTimeMillis()}_${(1000..9999).random()}",
+    val id: String = newId("goal"),
     val name: String,
     val target: Double,
     val saved: Double = 0.0,
@@ -45,7 +51,10 @@ data class BackupBundle(
     val transactions: List<Transaction> = emptyList(),
     val bills: List<RecurringBill> = emptyList(),
     val goals: List<SavingsGoal> = emptyList(),
-    val customCategories: List<CustomCategory> = emptyList()
+    val customCategories: List<CustomCategory> = emptyList(),
+    val app: String = "RinggitWise",
+    val duitNowInfo: String? = null,
+    val themeMode: String? = null
 )
 
 val GOAL_COLORS = listOf("#10B981", "#38BDF8", "#A78BFA", "#F59E0B", "#F43F5E", "#EC4899", "#14B8A6", "#84CC16")
@@ -59,44 +68,87 @@ private fun Calendar.startOfDay(): Calendar = (clone() as Calendar).apply {
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
 }
 
-fun RecurringBill.periodKey(cal: Calendar): String {
+// Periods are counted as plain integers (months since year 0, or years) so that
+// "the period after the last paid one" is simple arithmetic.
+
+private fun RecurringBill.periodIndex(cal: Calendar): Int {
     val y = cal.get(Calendar.YEAR)
-    val m = cal.get(Calendar.MONTH) + 1
-    return if (frequency == "yearly") "$y" else String.format(Locale.US, "%04d-%02d", y, m)
+    return if (frequency == "yearly") y else y * 12 + cal.get(Calendar.MONTH)
 }
 
-fun RecurringBill.isPaidThisPeriod(today: Calendar = Calendar.getInstance()): Boolean =
-    lastPaidPeriod == periodKey(today)
+private fun RecurringBill.parsePeriod(key: String): Int? {
+    val parts = key.split("-")
+    val y = parts[0].toIntOrNull() ?: return null
+    return if (frequency == "yearly") y.takeIf { parts.size == 1 }
+    else parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..12 }?.let { y * 12 + it - 1 }
+}
 
-/** Due date inside the period that contains [ref]. */
-private fun RecurringBill.dueInPeriodOf(ref: Calendar): Calendar {
-    val c = ref.startOfDay()
-    if (frequency == "yearly") c.set(Calendar.MONTH, (dueMonth - 1).coerceIn(0, 11))
+private fun RecurringBill.keyOf(index: Int): String =
+    if (frequency == "yearly") "$index"
+    else String.format(Locale.US, "%04d-%02d", index / 12, index % 12 + 1)
+
+fun RecurringBill.periodKey(cal: Calendar): String = keyOf(periodIndex(cal))
+
+/** The oldest period that still needs paying. Earlier than the current one means it was missed. */
+private fun RecurringBill.oldestUnpaid(today: Calendar): Int {
+    val current = periodIndex(today)
+    val afterPaid = parsePeriod(lastPaidPeriod)?.plus(1)
+    val start = parsePeriod(startPeriod)
+    return if (start == null) maxOf(current, afterPaid ?: current)
+    else maxOf(start, afterPaid ?: start)
+}
+
+/** Period key that a payment made now would settle. */
+fun RecurringBill.payablePeriod(today: Calendar = Calendar.getInstance()): String = keyOf(oldestUnpaid(today))
+
+/** True when nothing is owed up to and including the current period. */
+fun RecurringBill.isPaidThisPeriod(today: Calendar = Calendar.getInstance()): Boolean =
+    oldestUnpaid(today) > periodIndex(today)
+
+private fun RecurringBill.dueDateIn(index: Int): Calendar {
+    val c = Calendar.getInstance().startOfDay()
     c.set(Calendar.DAY_OF_MONTH, 1)
-    val maxDay = c.getActualMaximum(Calendar.DAY_OF_MONTH)
-    c.set(Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, maxDay))
+    if (frequency == "yearly") {
+        c.set(Calendar.YEAR, index)
+        c.set(Calendar.MONTH, (dueMonth - 1).coerceIn(0, 11))
+    } else {
+        c.set(Calendar.YEAR, index / 12)
+        c.set(Calendar.MONTH, index % 12)
+    }
+    c.set(Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, c.getActualMaximum(Calendar.DAY_OF_MONTH)))
     return c
 }
 
-/**
- * The next date the user has to pay. If this period is already paid, returns the due date of
- * the next period. If unpaid and the date has passed, returns the (overdue) date of this period.
- */
-fun RecurringBill.nextDueDate(today: Calendar = Calendar.getInstance()): Calendar {
-    val thisPeriodDue = dueInPeriodOf(today)
-    if (!isPaidThisPeriod(today)) return thisPeriodDue
-    val next = today.startOfDay()
-    next.set(Calendar.DAY_OF_MONTH, 1)
-    if (frequency == "yearly") next.add(Calendar.YEAR, 1) else next.add(Calendar.MONTH, 1)
-    return dueInPeriodOf(next)
-}
+/** The next date to pay. A missed period keeps its own, now overdue, date until it is paid. */
+fun RecurringBill.nextDueDate(today: Calendar = Calendar.getInstance()): Calendar =
+    dueDateIn(oldestUnpaid(today))
 
 /** Days until the next due date. Negative = overdue. */
 fun RecurringBill.daysUntilDue(today: Calendar = Calendar.getInstance()): Int {
     val t = today.startOfDay().timeInMillis
     val d = nextDueDate(today).timeInMillis
-    return ((d - t) / 86_400_000L).toInt()
+    return Math.round((d - t) / 86_400_000.0).toInt()
 }
+
+/**
+ * Starts tracking at the current period, or the next one if this period's due date has already
+ * gone by, so a bill added on the 20th with due day 1 is not instantly overdue.
+ */
+fun RecurringBill.withFreshStart(today: Calendar = Calendar.getInstance()): RecurringBill {
+    val current = periodIndex(today)
+    val passed = dueDateIn(current).before(today.startOfDay())
+    return copy(startPeriod = keyOf(if (passed) current + 1 else current), lastPaidPeriod = "", previousPaidPeriod = "", lastPaidTxId = "")
+}
+
+/** Bills saved by older versions have no start. Begin now rather than flagging years of "missed" bills. */
+fun RecurringBill.migrated(today: Calendar = Calendar.getInstance()): RecurringBill =
+    if (parsePeriod(startPeriod) != null) this else copy(startPeriod = periodKey(today))
+
+fun RecurringBill.paid(txId: String, today: Calendar = Calendar.getInstance()): RecurringBill =
+    copy(lastPaidPeriod = payablePeriod(today), previousPaidPeriod = lastPaidPeriod, lastPaidTxId = txId)
+
+fun RecurringBill.unpaid(): RecurringBill =
+    copy(lastPaidPeriod = previousPaidPeriod, previousPaidPeriod = "", lastPaidTxId = "")
 
 /** Monthly-equivalent cost, used for "fixed costs per month" totals. */
 fun RecurringBill.monthlyEquivalent(): Double = if (frequency == "yearly") amount / 12.0 else amount

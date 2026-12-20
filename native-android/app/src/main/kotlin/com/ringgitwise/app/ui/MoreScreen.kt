@@ -14,8 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -31,141 +29,93 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.ringgitwise.app.BuildConfig
 import com.ringgitwise.app.data.*
-import com.ringgitwise.app.ui.theme.Danger
-import com.ringgitwise.app.ui.theme.Info
-import com.ringgitwise.app.ui.theme.Warning
 import com.ringgitwise.app.widget.SpendWidgetProvider
-import java.text.SimpleDateFormat
-import java.util.*
 
-// -------------------------------------------------------------
-// MORE hub
-// -------------------------------------------------------------
 @Composable
 fun MoreScreen(
-    avatarBitmap: Bitmap?,
-    profileEmoji: String,
+    avatar: Bitmap?,
     bills: List<RecurringBill>,
     goals: List<SavingsGoal>,
-    customCategoriesCount: Int = 0,
-    pendingClaimsCount: Int,
+    customCategoryCount: Int,
+    owed: List<Transaction>,
+    captureOn: Boolean,
+    capturesToReview: Int,
     themeMode: String,
     onSetThemeMode: (String) -> Unit,
     onOpenBills: () -> Unit,
     onOpenGoals: () -> Unit,
-    onOpenCategories: () -> Unit = {},
+    onOpenCategories: () -> Unit,
     onOpenClaims: () -> Unit,
     onOpenExport: () -> Unit,
     onOpenScan: () -> Unit,
-    onOpenSettings: () -> Unit,
-    autoCaptureEnabled: Boolean = false,
-    pendingCapturesCount: Int = 0,
-    onOpenAutoCapture: () -> Unit = {}
+    onOpenCapture: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    val fixed = bills.filter { it.isActive }.sumOf { it.monthlyEquivalent() }
-    val saved = goals.sumOf { it.saved }
+    val active = bills.filter { it.isActive }
+    val tint = MaterialTheme.colorScheme.primary
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Space.lg)
-            .padding(top = Space.sm, bottom = 120.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(top = Space.sm, bottom = Space.xxl),
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        // Profile header
-        AppCard(onClick = onOpenSettings, container = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        AppCard(onClick = onOpenSettings) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
-                Box(
-                    Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (avatarBitmap != null) {
-                        Image(avatarBitmap.asImageBitmap(), contentDescription = "Profile photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else if (profileEmoji.isNotBlank() && profileEmoji != "RM") {
-                        Text(profileEmoji, fontSize = 24.sp)
-                    } else {
-                        Text("RM", fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
+                Avatar(avatar, 56.dp)
                 Column(Modifier.weight(1f)) {
-                    Text("RinggitWise", style = MaterialTheme.typography.titleLarge)
-                    Text("Profile, AI, wallpaper & updates", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Settings", style = MaterialTheme.typography.titleLarge)
+                    Text("Photo, budget, wallpaper, Gemini, updates", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
-        SectionHeader("Money")
-        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            val neutralTint = MaterialTheme.colorScheme.onSurfaceVariant
-            ListRow(Icons.Outlined.EventRepeat, neutralTint, "Bills & subscriptions",
-                if (bills.isEmpty()) "Add recurring payments and get reminders" else "${bills.size} active • ${formatRMExact(fixed)} / month",
-                onClick = onOpenBills)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Outlined.Savings, neutralTint, "Savings goals",
-                if (goals.isEmpty()) "Save towards something you want" else "${goals.size} goals • ${formatRMExact(saved)} saved",
-                onClick = onOpenGoals)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Outlined.Category, neutralTint, "Categories",
-                if (customCategoriesCount == 0) "Create custom categories, icons and colours"
-                else "$customCategoriesCount custom • ${DEFAULT_CATEGORIES.size} built-in",
-                onClick = onOpenCategories)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Outlined.VolunteerActivism, neutralTint, "Tolong Beli claims",
-                if (pendingClaimsCount == 0) "No pending claims" else "$pendingClaimsCount pending to collect",
-                onClick = onOpenClaims)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Outlined.DocumentScanner, neutralTint, "Scan or import",
-                "Receipts, PDFs and statement text", onClick = onOpenScan)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(
-                Icons.Outlined.NotificationsActive,
-                neutralTint,
-                "Auto-capture notifications",
-                when {
-                    pendingCapturesCount > 0 -> "$pendingCapturesCount pending to review"
-                    autoCaptureEnabled -> "Active • Samsung Pay, banks & eWallets"
-                    else -> "Auto-log from Samsung Pay, TnG, MAE & banks"
-                },
-                onClick = onOpenAutoCapture
-            )
+        SectionHeader("Plan")
+        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+            ListRow(Icons.Outlined.EventRepeat, tint, "Bills",
+                if (active.isEmpty()) "Rent, phone, subscriptions" else "${active.size} bills, ${formatRMExact(active.sumOf { it.monthlyEquivalent() })} a month", onClick = onOpenBills)
+            ListRow(Icons.Outlined.Savings, tint, "Savings goals",
+                if (goals.isEmpty()) "Save towards something" else "${formatRMExact(goals.sumOf { it.saved })} saved", onClick = onOpenGoals)
+            ListRow(Icons.Outlined.VolunteerActivism, tint, "Owed to me",
+                if (owed.isEmpty()) "Nobody owes you" else "${formatRMExact(owed.sumOf { it.amount })} from ${owed.size} ${if (owed.size == 1) "item" else "items"}", onClick = onOpenClaims)
+            ListRow(Icons.Outlined.Category, tint, "Categories",
+                if (customCategoryCount == 0) "Make your own" else "$customCategoryCount of your own", onClick = onOpenCategories)
         }
 
-        SectionHeader("Data")
-        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            val neutralTint = MaterialTheme.colorScheme.onSurfaceVariant
-            ListRow(Icons.Outlined.IosShare, neutralTint, "Export & backup", "PDF report, CSV, save or restore a backup", onClick = onOpenExport)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Outlined.Widgets, neutralTint, "Home-screen widget", "Today's spend and budget left at a glance", onClick = {
-                val mgr = AppWidgetManager.getInstance(context)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mgr.isRequestPinAppWidgetSupported) {
-                    mgr.requestPinAppWidget(ComponentName(context, SpendWidgetProvider::class.java), null, null)
+        SectionHeader("Add entries faster")
+        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+            ListRow(Icons.Outlined.NotificationsActive, tint, "Payment notifications", when {
+                capturesToReview > 0 -> "$capturesToReview to check"
+                captureOn -> "On"
+                else -> "Read payments from your bank and eWallet alerts"
+            }, onClick = onOpenCapture)
+            ListRow(Icons.Outlined.DocumentScanner, tint, "Scan or import", "Receipts, statements and pasted text", onClick = onOpenScan)
+            ListRow(Icons.Outlined.Widgets, tint, "Home screen widget", "Today's spending at a glance", onClick = {
+                val manager = AppWidgetManager.getInstance(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
+                    manager.requestPinAppWidget(ComponentName(context, SpendWidgetProvider::class.java), null, null)
                 } else {
-                    Toast.makeText(context, "Long-press your home screen → Widgets → RinggitWise", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Press and hold your home screen, then choose Widgets", Toast.LENGTH_LONG).show()
                 }
             })
         }
 
-        SectionHeader("Appearance")
-        AppCard {
-            ThemeModeSelector(
-                themeMode = themeMode,
-                onSelect = onSetThemeMode
-            )
+        SectionHeader("Your data")
+        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+            ListRow(Icons.Outlined.IosShare, tint, "Export and backup", "PDF, CSV, or a full backup", onClick = onOpenExport)
         }
 
-        Text(
-            "Version ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = Space.sm),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
+        SectionHeader("Appearance")
+        ThemeModeSelector(themeMode, onSetThemeMode)
+    }
+}
+
+@Composable
+fun Avatar(photo: Bitmap?, size: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        if (photo != null) Image(photo.asImageBitmap(), contentDescription = "Profile photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Text("RM", fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
@@ -185,10 +135,10 @@ fun ThemeModeSelector(
     onSelect: (String) -> Unit
 ) {
     val choices = listOf(
-        ThemeChoice("dark", "Dark", "OLED black", Icons.Outlined.DarkMode, Color(0xFF09090B), Color(0xFF3F3F46)),
-        ThemeChoice("light", "Light", "Crisp white", Icons.Outlined.LightMode, Color(0xFFFFFFFF), Color(0xFFD4D4D8)),
-        ThemeChoice("light_grey", "Light Grey", "Soft neutral", Icons.Outlined.Contrast, Color(0xFFDADCE2), Color(0xFF9CA3AF)),
-        ThemeChoice("system", "System", "Match phone", Icons.Outlined.SettingsBrightness, Color(0xFF71717A), Color(0xFF52525B))
+        ThemeChoice("dark", "Dark", "True black", Icons.Outlined.DarkMode, Color(0xFF09090B), Color(0xFF3F3F46)),
+        ThemeChoice("light", "Light", "White cards", Icons.Outlined.LightMode, Color(0xFFFFFFFF), Color(0xFFD4D4D8)),
+        ThemeChoice("light_grey", "Grey", "Softer", Icons.Outlined.Contrast, Color(0xFFDADCE2), Color(0xFF9CA3AF)),
+        ThemeChoice("system", "System", "Follow phone", Icons.Outlined.SettingsBrightness, Color(0xFF71717A), Color(0xFF52525B))
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -265,114 +215,5 @@ fun ThemeModeSelector(
                 }
             }
         }
-    }
-}
-
-// -------------------------------------------------------------
-// Insights cards shown above the charts
-// -------------------------------------------------------------
-@Composable
-fun InsightsHeader(allTransactions: List<Transaction>, monthExpenses: List<Transaction>) {
-    val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) }
-    val insights = remember(allTransactions, monthExpenses) {
-        val expenses = allTransactions.filter { it.type != "credit" && it.amount > 0 }
-        val cal = Calendar.getInstance()
-        val today = fmt.format(cal.time)
-        cal.add(Calendar.DAY_OF_YEAR, -6)
-        val weekStart = fmt.format(cal.time)
-        cal.add(Calendar.DAY_OF_YEAR, -7)
-        val prevStart = fmt.format(cal.time)
-        cal.add(Calendar.DAY_OF_YEAR, 6)
-        val prevEnd = fmt.format(cal.time)
-
-        val thisWeek = expenses.filter { it.date in weekStart..today }.sumOf { it.amount }
-        val lastWeek = expenses.filter { it.date in prevStart..prevEnd }.sumOf { it.amount }
-        val change = if (lastWeek > 0) ((thisWeek - lastWeek) / lastWeek * 100).toInt() else null
-
-        val topCat = monthExpenses.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }.maxByOrNull { it.value }
-        val topMerchant = monthExpenses.groupBy { it.title.trim().lowercase() }
-            .maxByOrNull { e -> e.value.sumOf { it.amount } }
-            ?.let { e -> e.value.first().title to e.value.sumOf { it.amount } }
-        val activeDays = monthExpenses.map { it.date }.distinct().size.coerceAtLeast(1)
-        val avg = monthExpenses.sumOf { it.amount } / activeDays
-        val biggest = monthExpenses.maxByOrNull { it.amount }
-
-        // Logging streak: consecutive days (ending today or yesterday) with at least one entry
-        val days = allTransactions.map { it.date }.toSet()
-        var streak = 0
-        val s = Calendar.getInstance()
-        if (!days.contains(fmt.format(s.time))) s.add(Calendar.DAY_OF_YEAR, -1)
-        while (days.contains(fmt.format(s.time))) { streak++; s.add(Calendar.DAY_OF_YEAR, -1) }
-
-        Insights(thisWeek, lastWeek, change, topCat?.key, topCat?.value, topMerchant, avg, biggest, streak)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(Space.md), modifier = Modifier.fillMaxWidth()) {
-        // Week comparison
-        AppCard(container = MaterialTheme.colorScheme.surfaceContainerHigh, contentPadding = PaddingValues(Space.xl)) {
-            Text("Last 7 days", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(formatRMExact(insights.thisWeek), style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-                if (insights.change != null) {
-                    val up = insights.change > 0
-                    StatusPill(
-                        "${if (up) "+" else ""}${insights.change}% vs prior week",
-                        if (up) Danger else MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(Modifier.height(Space.xs))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                val up = (insights.change ?: 0) > 0
-                Icon(
-                    if (up) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                    contentDescription = null,
-                    tint = if (up) Danger else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(IconSize.sm)
-                )
-                Text(
-                    if (insights.lastWeek > 0) "Prior week: ${formatRMExact(insights.lastWeek)}" else "Not enough history for a comparison yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            val topCatIcon = insights.topCat?.let { getCategoryIcon(it) } ?: Icons.Default.Category
-            val topCatTint = insights.topCat?.let { CategoryRegistry.resolveColor(it) } ?: Warning
-            InsightTile(topCatIcon, "Top category", insights.topCat ?: "—",
-                insights.topCatAmount?.let { formatRMExact(it) } ?: "No data", topCatTint, Modifier.weight(1f))
-            InsightTile(Icons.Default.Storefront, "Top merchant", insights.topMerchant?.first ?: "—",
-                insights.topMerchant?.second?.let { formatRMExact(it) } ?: "No data", Info, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            InsightTile(Icons.Default.CalendarToday, "Avg per active day", formatRMExact(insights.avgPerDay),
-                "this month", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-            InsightTile(Icons.Default.LocalFireDepartment, "Logging streak", "${insights.streak} ${if (insights.streak == 1) "day" else "days"}",
-                insights.biggest?.let { "Biggest: ${formatRMWhole(it.amount)}" } ?: "Keep it going", Color(0xFFF97316), Modifier.weight(1f))
-        }
-    }
-}
-
-private data class Insights(
-    val thisWeek: Double,
-    val lastWeek: Double,
-    val change: Int?,
-    val topCat: String?,
-    val topCatAmount: Double?,
-    val topMerchant: Pair<String, Double>?,
-    val avgPerDay: Double,
-    val biggest: Transaction?,
-    val streak: Int
-)
-
-@Composable
-private fun InsightTile(icon: ImageVector, label: String, value: String, caption: String, tint: Color, modifier: Modifier) {
-    AppCard(modifier = modifier) {
-        IconBadge(icon, tint, size = 36.dp)
-        Spacer(Modifier.height(Space.md))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

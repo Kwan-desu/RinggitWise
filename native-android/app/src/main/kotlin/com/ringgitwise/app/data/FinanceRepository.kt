@@ -40,9 +40,6 @@ class FinanceRepository(private val context: Context) {
     val selectedMonth: StateFlow<String> = _selectedMonth.asStateFlow()
 
     // Profile Customizations (Avatar / Emoji / Logo)
-    private val _userProfileEmoji = MutableStateFlow(prefs.getString("profile_emoji", "RM") ?: "RM")
-    val userProfileEmoji: StateFlow<String> = _userProfileEmoji.asStateFlow()
-
     private val _avatarUpdateTrigger = MutableStateFlow(System.currentTimeMillis())
     val avatarUpdateTrigger: StateFlow<Long> = _avatarUpdateTrigger.asStateFlow()
 
@@ -82,19 +79,23 @@ class FinanceRepository(private val context: Context) {
     val cardAlpha: StateFlow<Float> = _cardAlpha.asStateFlow()
 
     // Google Gemini AI Configuration
-    private val _geminiApiKey = MutableStateFlow(prefs.getString("gemini_api_key", "") ?: "")
+    private val _geminiApiKey = MutableStateFlow(loadGeminiKey())
     val geminiApiKey: StateFlow<String> = _geminiApiKey.asStateFlow()
 
+    /** Moves a key saved as plain text by older versions into encrypted storage. */
+    private fun loadGeminiKey(): String {
+        val legacy = prefs.getString("gemini_api_key", "").orEmpty()
+        if (legacy.isNotBlank()) {
+            if (SecretStore.put(context, "gemini_api_key", legacy)) prefs.edit().remove("gemini_api_key").apply()
+            return legacy
+        }
+        return SecretStore.get(context, "gemini_api_key")
+    }
+
     private val _geminiModel: MutableStateFlow<String> = run {
-        val raw = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
-        val actual = if (raw.startsWith("gemini-3.5")) "gemini-2.5-flash" else raw
-        MutableStateFlow(actual)
+        MutableStateFlow(GeminiModels.current(prefs.getString("gemini_model", null).orEmpty()))
     }
     val geminiModel: StateFlow<String> = _geminiModel.asStateFlow()
-
-    // Chart Display Mode ("half_pie", "donut", "bar", "timeline")
-    private val _chartMode = MutableStateFlow(prefs.getString("chart_mode", "half_pie") ?: "half_pie")
-    val chartMode: StateFlow<String> = _chartMode.asStateFlow()
 
     // Saved DuitNow / Payment details for Tolong Beli claims
     private val _userDuitNowInfo = MutableStateFlow(prefs.getString("user_duitnow_info", "") ?: "")
@@ -181,61 +182,40 @@ class FinanceRepository(private val context: Context) {
         val budgetVal = prefs.getFloat("monthly_budget", 3500f).toDouble()
         _monthlyBudget.value = budgetVal
 
-        val monthVal = prefs.getString("selected_month", null) ?: currentMonthString()
-        _selectedMonth.value = monthVal
+        // Always open on the current month. Browsing an old month is not a lasting setting
+        _selectedMonth.value = currentMonthString()
 
-        val txJson = prefs.getString("transactions_json", null)
-        if (!txJson.isNullOrEmpty()) {
-            try {
-                val list = json.decodeFromString<List<Transaction>>(txJson)
-                _transactions.value = list
-            } catch (_: Exception) {
-                _transactions.value = emptyList()
-            }
-        } else {
-            _transactions.value = emptyList()
-        }
+        _transactions.value = TransactionStore.read(context)
     }
 
-    fun addTransaction(tx: Transaction) {
-        val current = _transactions.value.toMutableList()
-        current.add(0, tx)
-        _transactions.value = current
-        saveTransactions(current)
+    /** Every edit goes through here, so it applies to the latest saved list. */
+    private fun mutate(change: (List<Transaction>) -> List<Transaction>) {
+        _transactions.value = TransactionStore.mutate(context, change)
     }
 
-    fun addMultipleTransactions(txs: List<Transaction>) {
-        val current = _transactions.value.toMutableList()
-        current.addAll(0, txs)
-        _transactions.value = current
-        saveTransactions(current)
+    fun addTransaction(tx: Transaction) = mutate { listOf(tx) + it }
+
+    fun addMultipleTransactions(txs: List<Transaction>) = mutate { txs + it }
+
+    fun deleteTransaction(id: String) = deleteTransactions(setOf(id))
+
+    fun deleteTransactions(ids: Set<String>) = mutate { list -> list.filter { it.id !in ids } }
+
+    /** Puts back deleted entries exactly as they were. */
+    fun restoreTransactions(txs: List<Transaction>) = mutate { list ->
+        val present = list.mapTo(HashSet()) { it.id }
+        txs.filter { it.id !in present } + list
     }
 
-    fun deleteTransaction(id: String) {
-        val current = _transactions.value.filter { it.id != id }
-        _transactions.value = current
-        saveTransactions(current)
-    }
+    fun updateTransaction(tx: Transaction) = mutate { list -> list.map { if (it.id == tx.id) tx else it } }
 
-    fun updateTransaction(tx: Transaction) {
-        val current = _transactions.value.toMutableList()
-        val idx = current.indexOfFirst { it.id == tx.id }
-        if (idx != -1) {
-            current[idx] = tx
-            _transactions.value = current
-            saveTransactions(current)
-        }
-    }
+    fun setSettled(ids: Set<String>, settled: Boolean) =
+        mutate { list -> list.map { if (it.id in ids) it.copy(isSettled = settled) else it } }
 
-    fun toggleTransactionSettled(id: String) {
-        val current = _transactions.value.toMutableList()
-        val idx = current.indexOfFirst { it.id == id }
-        if (idx != -1) {
-            val old = current[idx]
-            current[idx] = old.copy(isSettled = !old.isSettled)
-            _transactions.value = current
-            saveTransactions(current)
-        }
+    /** Entries already saved that look the same as [tx], to flag repeat imports. */
+    fun looksAlreadySaved(tx: Transaction): Boolean = _transactions.value.any {
+        it.date == tx.date && it.type == tx.type && Math.round(it.amount * 100) == Math.round(tx.amount * 100) &&
+            (it.title.equals(tx.title, true) || (it.time.isNotBlank() && it.time.take(5) == tx.time.take(5)))
     }
 
     fun setDuitNowInfo(info: String) {
@@ -282,24 +262,13 @@ class FinanceRepository(private val context: Context) {
         prefs.edit().putString("selected_month", month).apply()
     }
 
-    fun setChartMode(mode: String) {
-        _chartMode.value = mode
-        prefs.edit().putString("chart_mode", mode).apply()
-    }
-
-    fun setProfileEmoji(emoji: String) {
-        _userProfileEmoji.value = emoji
-        prefs.edit().putString("profile_emoji", emoji).apply()
-        removeProfileImage()
-    }
-
     fun setGeminiApiKey(key: String) {
         _geminiApiKey.value = key.trim()
-        prefs.edit().putString("gemini_api_key", key.trim()).apply()
+        SecretStore.put(context, "gemini_api_key", key.trim())
     }
 
     fun setGeminiModel(model: String) {
-        val cleaned = model.trim().ifBlank { "gemini-2.5-flash" }
+        val cleaned = model.trim().ifBlank { GeminiModels.DEFAULT }
         _geminiModel.value = cleaned
         prefs.edit().putString("gemini_model", cleaned).apply()
     }
@@ -307,8 +276,8 @@ class FinanceRepository(private val context: Context) {
     suspend fun testGeminiApiKey(key: String, model: String): Result<String> = withContext(Dispatchers.IO) {
         val apiKey = key.trim()
         if (apiKey.isEmpty()) return@withContext Result.failure(Exception("API Key cannot be blank"))
-        val selectedModel = model.trim().ifBlank { "gemini-2.5-flash" }
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
+        val selectedModel = model.trim().ifBlank { GeminiModels.DEFAULT }
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent"
 
         try {
             val url = URL(endpoint)
@@ -318,6 +287,7 @@ class FinanceRepository(private val context: Context) {
                 readTimeout = 30000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", apiKey)
             }
             val testPayload = """{"contents":[{"parts":[{"text":"Hello, test connection."}]}]}"""
             conn.outputStream.use { it.write(testPayload.toByteArray(Charsets.UTF_8)) }
@@ -337,7 +307,7 @@ class FinanceRepository(private val context: Context) {
         prompt: String,
         fileBytes: ByteArray? = null,
         mimeType: String? = null,
-        includeLedgerContext: Boolean = true
+        includeLedgerContext: Boolean = false
     ): GeminiExecutionResult = withContext(Dispatchers.IO) {
         val apiKey = _geminiApiKey.value.trim()
         if (apiKey.isEmpty()) {
@@ -349,8 +319,8 @@ class FinanceRepository(private val context: Context) {
         }
 
         val rawModel = _geminiModel.value.trim()
-        val model = rawModel.ifBlank { "gemini-2.5-flash" }
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+        val model = rawModel.ifBlank { GeminiModels.DEFAULT }
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
         try {
             val recentTxs = _transactions.value.take(40)
@@ -375,7 +345,7 @@ TASK & CAPABILITIES:
 1. When given an image, receipt photo, bank statement screenshot, or PDF document (e.g. Touch 'n Go eWallet, Maybank MAE, CIMB, Bank Islam, RHB, Public Bank, APSpace / student card):
    - Extract ALL distinct financial transactions found.
    - For each transaction, create an action with actionType="ADD".
-   - Extract title (clean store/merchant name), amount (positive float e.g. 15.50), type ("debit" for expenses, "credit" for income/refund/transfer in), category (best match from supported categories), date (YYYY-MM-DD), time (HH:mm:ss if present), and payment method (e.g. "DuitNow QR", "TNG eWallet", "Debit Card", etc.).
+   - Extract title (clean store/merchant name), amount (positive float e.g. 15.50), type ("debit" for expenses, "credit" for income/refund/transfer in, "transfer" for reloading the user's own eWallet), category (best match from supported categories), date (YYYY-MM-DD), time (HH:mm:ss if present), and payment method (e.g. "DuitNow QR", "TNG eWallet", "Debit Card", etc.).
 2. When given natural language user requests (e.g., "Add RM 12 for chicken rice", "I helped Ah Ming buy Starbucks RM 15.50", "Tolong beli lunch for Sarah RM 12", "Delete my Spotify payment", "Update yesterday's Grab to RM 18", "How much have I spent on food?"):
    - For additions: actionType="ADD"
    - When user mentions helping someone buy, buying on behalf of a friend/colleague/family (e.g. "helped Ah Ming buy", "tolong beli for Sarah", "claim from boss"):
@@ -392,7 +362,7 @@ You MUST respond ONLY with a valid JSON object matching this exact structure:
       "actionType": "ADD" or "DELETE" or "UPDATE" or "MESSAGE",
       "title": "Merchant / Description",
       "amount": 0.0,
-      "type": "debit" or "credit",
+      "type": "debit", "credit" or "transfer",
       "category": "Mamak & Dining",
       "method": "DuitNow QR",
       "date": "YYYY-MM-DD",
@@ -438,7 +408,6 @@ $ledgerContext
             requestJson.put("contents", contentsArray)
 
             val genConfig = JSONObject().apply {
-                put("temperature", 0.2)
                 put("responseMimeType", "application/json")
             }
             requestJson.put("generationConfig", genConfig)
@@ -450,6 +419,7 @@ $ledgerContext
                 readTimeout = 60000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", apiKey)
             }
 
             val postBytes = requestJson.toString().toByteArray(Charsets.UTF_8)
@@ -490,13 +460,13 @@ $ledgerContext
                 for (i in 0 until actionsArray.length()) {
                     val act = actionsArray.getJSONObject(i)
                     val actionType = act.optString("actionType", "ADD").uppercase()
-                    val title = act.optString("title", "Expense")
-                    val amount = act.optDouble("amount", 0.0)
+                    val title = act.optString("title", "")
+                    val amount = act.optDouble("amount", 0.0).takeIf { it.isFinite() && it >= 0 } ?: 0.0
                     val type = act.optString("type", "debit")
-                    val cat = act.optString("category", "Mamak & Dining")
+                    val cat = act.optString("category", "")
                     val method = act.optString("method", "DuitNow QR")
-                    val date = act.optString("date", SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()))
-                    val time = act.optString("time", SimpleDateFormat("HH:mm:ss", Locale.ENGLISH).format(Date()))
+                    val date = act.optString("date", "")
+                    val time = act.optString("time", "")
                     val targetId = act.optString("targetId", "")
                     val note = act.optString("note", "")
                     val explanation = act.optString("explanation", "")
@@ -539,63 +509,39 @@ $ledgerContext
         }
     }
 
-    fun executeAction(action: GeminiProposedAction) {
-        when (action.actionType.uppercase()) {
-            "ADD" -> {
-                addTransaction(
-                    Transaction(
-                        date = action.date.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) },
-                        time = action.time.ifBlank { SimpleDateFormat("HH:mm:ss", Locale.ENGLISH).format(Date()) },
-                        title = action.title.ifBlank { "Expense" },
-                        amount = action.amount,
-                        type = action.type.ifBlank { "debit" },
-                        category = action.category.ifBlank { "Mamak & Dining" },
-                        method = action.method.ifBlank { "DuitNow QR" },
-                        note = action.note.ifBlank { "Added via RinggitWise AI" },
-                        isHelpBuy = action.isHelpBuy || action.category.contains("Tolong Beli", ignoreCase = true),
-                        claimRecipient = action.claimRecipient
-                    )
-                )
-            }
-            "DELETE" -> {
-                if (action.targetId.isNotBlank()) {
-                    deleteTransaction(action.targetId)
-                } else if (action.title.isNotBlank()) {
-                    val match = _transactions.value.find {
-                        it.title.contains(action.title, ignoreCase = true) || action.title.contains(it.title, ignoreCase = true)
-                    }
-                    if (match != null) {
-                        deleteTransaction(match.id)
-                    }
-                }
-            }
-            "UPDATE" -> {
-                val existing = if (action.targetId.isNotBlank()) {
-                    _transactions.value.find { it.id == action.targetId }
-                } else {
-                    _transactions.value.find {
-                        it.title.contains(action.title, ignoreCase = true) || action.title.contains(it.title, ignoreCase = true)
-                    }
-                }
-                if (existing != null) {
-                    val updated = existing.copy(
-                        title = if (action.title.isNotBlank()) action.title else existing.title,
-                        amount = if (action.amount > 0) action.amount else existing.amount,
-                        category = if (action.category.isNotBlank()) action.category else existing.category,
-                        date = if (action.date.isNotBlank()) action.date else existing.date,
-                        time = if (action.time.isNotBlank()) action.time else existing.time,
-                        type = if (action.type.isNotBlank()) action.type else existing.type,
-                        isHelpBuy = if (action.isHelpBuy) true else existing.isHelpBuy,
-                        claimRecipient = if (action.claimRecipient.isNotBlank()) action.claimRecipient else existing.claimRecipient
-                    )
-                    updateTransaction(updated)
-                }
-            }
-        }
-    }
+    fun toTransaction(action: GeminiProposedAction): Transaction = Transaction(
+        date = action.date.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) }.let(StatementParser::normalizeDate),
+        time = action.time,
+        title = action.title.ifBlank { "Expense" },
+        amount = action.amount,
+        type = action.type.lowercase().takeIf { it in setOf("debit", "credit", "transfer") } ?: "debit",
+        category = action.category.ifBlank { CATEGORY_OTHER },
+        method = action.method.ifBlank { "DuitNow QR" },
+        note = action.note,
+        isHelpBuy = action.isHelpBuy || action.category.contains("Tolong Beli", ignoreCase = true),
+        claimRecipient = action.claimRecipient
+    )
 
-    fun executeMultipleActions(actions: List<GeminiProposedAction>) {
-        actions.forEach { executeAction(it) }
+    /** The saved entry an edit or delete refers to. Only an exact id counts, never a similar name. */
+    fun targetOf(action: GeminiProposedAction): Transaction? =
+        _transactions.value.find { it.id == action.targetId && action.targetId.isNotBlank() }
+
+    /** Applies edits and deletes in one save. Returns the list as it was, for undo. */
+    fun applyChanges(actions: List<GeminiProposedAction>) = mutate { list ->
+        val deletes = actions.filter { it.actionType == "DELETE" }.map { it.targetId }.toSet()
+        val updates = actions.filter { it.actionType == "UPDATE" }.associateBy { it.targetId }
+        list.filter { it.id !in deletes }.map { tx ->
+            val a = updates[tx.id] ?: return@map tx
+            tx.copy(
+                title = a.title.ifBlank { tx.title },
+                amount = if (a.amount > 0) a.amount else tx.amount,
+                category = a.category.ifBlank { tx.category },
+                date = a.date.ifBlank { tx.date },
+                time = a.time.ifBlank { tx.time },
+                isHelpBuy = a.isHelpBuy || tx.isHelpBuy,
+                claimRecipient = a.claimRecipient.ifBlank { tx.claimRecipient }
+            )
+        }
     }
 
     fun getProfileAvatarFile(): File = File(context.filesDir, "user_avatar.jpg")
@@ -628,15 +574,16 @@ $ledgerContext
                 BitmapFactory.decodeStream(stream, null, decodeOptions)
             } ?: return null
 
-            val curW = bitmap.width
-            val curH = bitmap.height
+            val upright = bitmap.rotated(context.contentResolver.openInputStream(uri)?.use(::exifRotation) ?: 0f)
+            val curW = upright.width
+            val curH = upright.height
             if (curW > maxDim || curH > maxDim) {
                 val factor = maxDim.toFloat() / maxOf(curW, curH)
                 val targetW = (curW * factor).toInt().coerceAtLeast(1)
                 val targetH = (curH * factor).toInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                Bitmap.createScaledBitmap(upright, targetW, targetH, true)
             } else {
-                bitmap
+                upright
             }
         } catch (_: Throwable) {
             null
@@ -815,34 +762,25 @@ $ledgerContext
         }
     }
 
-    fun clearAllData() {
-        _transactions.value = emptyList()
-        prefs.edit().remove("transactions_json").apply()
-        WidgetBridge.requestRefresh(context)
-    }
-
-    private fun saveTransactions(list: List<Transaction>) {
-        try {
-            val encoded = json.encodeToString(list)
-            prefs.edit().putString("transactions_json", encoded).commit()
-        } catch (_: Exception) {}
-        WidgetBridge.requestRefresh(context)
-    }
+    fun clearAllData() = mutate { emptyList() }
 
     // -------------------------------------------------------------
     // Bills, goals, appearance & backup
     // -------------------------------------------------------------
 
+    private fun <T> loadList(key: String, serializer: kotlinx.serialization.KSerializer<T>): List<T> {
+        val raw = prefs.getString(key, null)
+        val decoded = SafeJson.decodeList(raw, serializer)
+        if (decoded.damaged && raw != null) RecoveryFiles.keepDamaged(context, key, raw)
+        return decoded.items
+    }
+
     private fun loadBillsAndGoals() {
-        _bills.value = try {
-            prefs.getString("bills_json", null)?.let { json.decodeFromString<List<RecurringBill>>(it) } ?: emptyList()
-        } catch (_: Exception) { emptyList() }
-        _goals.value = try {
-            prefs.getString("goals_json", null)?.let { json.decodeFromString<List<SavingsGoal>>(it) } ?: emptyList()
-        } catch (_: Exception) { emptyList() }
-        val loadedCustomCats = try {
-            prefs.getString("custom_categories_json", null)?.let { json.decodeFromString<List<CustomCategory>>(it) } ?: emptyList()
-        } catch (_: Exception) { emptyList() }
+        val savedBills = loadList("bills_json", RecurringBill.serializer())
+        val migrated = savedBills.map { it.migrated() }
+        if (migrated != savedBills) saveBills(migrated) else _bills.value = savedBills
+        _goals.value = loadList("goals_json", SavingsGoal.serializer())
+        val loadedCustomCats = loadList("custom_categories_json", CustomCategory.serializer())
         _customCategories.value = loadedCustomCats
         CategoryRegistry.customCategories = loadedCustomCats
     }
@@ -858,22 +796,18 @@ $ledgerContext
         if (cleanName.isBlank()) return
         val normalized = cat.copy(name = cleanName)
         val list = _customCategories.value.toMutableList()
-        val existingIdx = list.indexOfFirst { it.id == normalized.id || it.name.equals(cleanName, ignoreCase = true) }
+        // Two categories may not share a name: their entries would merge with no way back
+        if (list.any { it.id != normalized.id && it.name.equals(cleanName, ignoreCase = true) }) return
+        val existingIdx = list.indexOfFirst { it.id == normalized.id }
         if (existingIdx >= 0) {
-            list[existingIdx] = normalized.copy(id = list[existingIdx].id)
+            list[existingIdx] = normalized
         } else {
             list.add(0, normalized)
         }
         saveCustomCategories(list)
 
         if (!previousName.isNullOrBlank() && !previousName.equals(cleanName, ignoreCase = true)) {
-            val updatedTxs = _transactions.value.map { tx ->
-                if (tx.category.equals(previousName, ignoreCase = true)) tx.copy(category = cleanName) else tx
-            }
-            if (updatedTxs != _transactions.value) {
-                _transactions.value = updatedTxs
-                saveTransactions(updatedTxs)
-            }
+            mutate { list -> list.map { if (it.category.equals(previousName, ignoreCase = true)) it.copy(category = cleanName) else it } }
             val updatedBills = _bills.value.map { bill ->
                 if (bill.category.equals(previousName, ignoreCase = true)) bill.copy(category = cleanName) else bill
             }
@@ -901,34 +835,41 @@ $ledgerContext
     fun upsertBill(bill: RecurringBill) {
         val list = _bills.value.toMutableList()
         val idx = list.indexOfFirst { it.id == bill.id }
-        if (idx >= 0) list[idx] = bill else list.add(bill)
+        when {
+            idx < 0 -> list.add(bill.withFreshStart())
+            // Monthly and yearly periods are not comparable, so tracking restarts
+            list[idx].frequency != bill.frequency -> list[idx] = bill.withFreshStart()
+            else -> list[idx] = bill
+        }
         saveBills(list)
     }
 
     fun deleteBill(id: String) = saveBills(_bills.value.filter { it.id != id })
 
-    /** Marks the bill as paid for its current period and (optionally) logs it as an expense. */
-    fun markBillPaid(bill: RecurringBill, logExpense: Boolean = true) {
-        val today = java.util.Calendar.getInstance()
-        val due = bill.nextDueDate(today)
-        upsertBill(bill.copy(lastPaidPeriod = bill.periodKey(due)))
-        if (logExpense) {
-            val now = Date()
-            addTransaction(
-                Transaction(
-                    date = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(now),
-                    time = SimpleDateFormat("HH:mm", Locale.ENGLISH).format(now),
-                    title = bill.name,
-                    amount = bill.amount,
-                    category = bill.category,
-                    method = bill.method,
-                    note = "Recurring ${bill.frequency} bill"
-                )
-            )
-        }
+    /** Marks the oldest unpaid period as paid and (optionally) logs it as an expense. Returns the saved bill. */
+    fun markBillPaid(bill: RecurringBill, logExpense: Boolean = true): RecurringBill {
+        val now = Date()
+        val tx = Transaction(
+            date = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(now),
+            time = SimpleDateFormat("HH:mm", Locale.ENGLISH).format(now),
+            title = bill.name,
+            amount = bill.amount,
+            category = bill.category,
+            method = bill.method,
+            note = "Recurring ${bill.frequency} bill"
+        )
+        val paid = bill.paid(if (logExpense) tx.id else "")
+        upsertBill(paid)
+        if (logExpense) addTransaction(tx)
+        return paid
     }
 
-    fun unmarkBillPaid(bill: RecurringBill) = upsertBill(bill.copy(lastPaidPeriod = ""))
+    /** Undoes the latest payment, including the expense it logged. */
+    fun unmarkBillPaid(bill: RecurringBill) {
+        val saved = _bills.value.find { it.id == bill.id } ?: return
+        if (saved.lastPaidTxId.isNotBlank()) deleteTransaction(saved.lastPaidTxId)
+        upsertBill(saved.unpaid())
+    }
 
     fun upsertGoal(goal: SavingsGoal) {
         val list = _goals.value.toMutableList()
@@ -957,24 +898,35 @@ $ledgerContext
     }
 
     private fun reloadTransactionsFromPrefs() {
-        val txJson = prefs.getString("transactions_json", null)
-        _transactions.value = if (!txJson.isNullOrEmpty()) {
-            try {
-                json.decodeFromString<List<Transaction>>(txJson)
-            } catch (_: Exception) {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
+        _transactions.value = TransactionStore.read(context)
     }
 
+    private val _today = MutableStateFlow(todayString())
+    /** Today's date. Refreshed on resume so the app does not stay on yesterday after midnight. */
+    val today: StateFlow<String> = _today.asStateFlow()
+
+    private fun todayString() = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
+
     fun reloadFromPrefs() {
+        val now = todayString()
+        if (now != _today.value) {
+            if (_selectedMonth.value == _today.value.take(7)) _selectedMonth.value = now.take(7)
+            _today.value = now
+        }
         reloadTransactionsFromPrefs()
         _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
         _autoCaptureEnabled.value = AutoCaptureStore.isEnabled(context)
         _autoCaptureInstant.value = AutoCaptureStore.isInstantMode(context)
         _disabledAutoCaptureSources.value = AutoCaptureStore.getDisabledSources(context)
+    }
+
+    /** Payment method used last, so the next entry starts with it. */
+    val lastMethod: String get() = prefs.getString("last_method", null) ?: "DuitNow QR"
+    val lastCategory: String get() = prefs.getString("last_category", null) ?: "Mamak & Dining"
+
+    fun rememberEntryDefaults(tx: Transaction) {
+        prefs.edit().putString("last_method", tx.method).apply()
+        if (!tx.isClaim && tx.type == "debit") prefs.edit().putString("last_category", tx.category).apply()
     }
 
     fun setAutoCaptureEnabled(enabled: Boolean) {
@@ -999,6 +951,7 @@ $ledgerContext
 
     fun approvePendingCapture(id: String, asTolongBeli: Boolean = false) {
         val removed = AutoCaptureStore.removePending(context, id) ?: return
+        AutoCaptureStore.cancelAlert(context, id)
         _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
         addTransaction(removed.toTransaction(asTolongBeli = asTolongBeli))
     }
@@ -1006,37 +959,25 @@ $ledgerContext
     fun approveAllPendingCaptures() {
         val all = AutoCaptureStore.loadPending(context)
         if (all.isEmpty()) return
+        all.forEach { AutoCaptureStore.cancelAlert(context, it.id) }
         AutoCaptureStore.clearPending(context)
         _pendingCapturedTxs.value = emptyList()
         addMultipleTransactions(all.map { it.toTransaction() })
     }
 
+    fun dismissAllPendingCaptures() {
+        AutoCaptureStore.loadPending(context).forEach { AutoCaptureStore.cancelAlert(context, it.id) }
+        AutoCaptureStore.clearPending(context)
+        _pendingCapturedTxs.value = emptyList()
+    }
+
     fun dismissPendingCapture(id: String) {
         AutoCaptureStore.removePending(context, id)
+        AutoCaptureStore.cancelAlert(context, id)
         _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
     }
 
-    fun testCaptureNotification(
-        source: PaymentSource,
-        title: String,
-        body: String,
-        commitToLedger: Boolean = false
-    ): PendingCapturedTx? {
-        val parsed = NotificationTransactionParser.parseWithSource(
-            source = source,
-            title = title,
-            text = body
-        ) ?: return null
-        if (commitToLedger) {
-            if (_autoCaptureInstant.value) {
-                addTransaction(parsed.toTransaction())
-            } else {
-                AutoCaptureStore.addPending(context, parsed)
-                _pendingCapturedTxs.value = AutoCaptureStore.loadPending(context)
-            }
-        }
-        return parsed
-    }
+    private val backupJson = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun exportBackupJson(): String {
         val bundle = BackupBundle(
@@ -1044,22 +985,68 @@ $ledgerContext
             transactions = _transactions.value,
             bills = _bills.value,
             goals = _goals.value,
-            customCategories = _customCategories.value
+            customCategories = _customCategories.value,
+            duitNowInfo = _userDuitNowInfo.value,
+            themeMode = _themeMode.value
         )
-        return Json { prettyPrint = true; ignoreUnknownKeys = true }.encodeToString(bundle)
+        return backupJson.encodeToString(bundle)
     }
 
-    /** Replaces all data with the contents of a backup file. Returns number of transactions restored. */
-    fun importBackupJson(raw: String): Result<Int> = try {
-        val bundle = json.decodeFromString<BackupBundle>(raw)
-        _transactions.value = bundle.transactions
-        saveTransactions(bundle.transactions)
-        saveBills(bundle.bills)
+    /**
+     * Replaces all data with the contents of a backup. The current data is kept aside first, see
+     * [undoRestore]. Returns the number of transactions restored.
+     */
+    suspend fun importBackupJson(raw: String): Result<Int> = withContext(Dispatchers.IO) {
+        Backups.parse(raw).mapCatching { bundle ->
+            RecoveryFiles.beforeRestore(context).writeText(exportBackupJson())
+            applyBackup(bundle)
+            bundle.transactions.size
+        }
+    }
+
+    fun canUndoRestore(): Boolean = RecoveryFiles.beforeRestore(context).exists()
+
+    suspend fun undoRestore(): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = RecoveryFiles.beforeRestore(context)
+            val bundle = json.decodeFromString<BackupBundle>(file.readText())
+            applyBackup(bundle)
+            file.delete()
+            bundle.transactions.size
+        }
+    }
+
+    private fun applyBackup(bundle: BackupBundle) {
+        mutate { bundle.transactions }
+        saveBills(bundle.bills.map { it.migrated() })
         saveGoals(bundle.goals)
         saveCustomCategories(bundle.customCategories)
         updateBudget(bundle.monthlyBudget)
-        Result.success(bundle.transactions.size)
-    } catch (e: Exception) {
-        Result.failure(Exception("This file is not a valid RinggitWise backup."))
+        bundle.duitNowInfo?.let(::setDuitNowInfo)
+        bundle.themeMode?.let(::setThemeMode)
     }
 }
+
+object GeminiModels {
+    const val DEFAULT = "gemini-3.5-flash-lite"
+    val SUGGESTED = listOf(DEFAULT, "gemini-3.6-flash", "gemini-3.8-flash")
+
+    /** Google shut these down, so a saved choice moves to the current default. */
+    private val RETIRED = Regex("""gemini-(1\..*|2\.0.*|2\.5-(flash|pro))""")
+
+    fun current(saved: String): String = saved.trim().takeIf { it.isNotEmpty() && !RETIRED.matches(it) } ?: DEFAULT
+}
+
+/** Cameras save photos sideways with a note on how to turn them. */
+private fun exifRotation(stream: java.io.InputStream): Float = try {
+    when (android.media.ExifInterface(stream).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+} catch (_: Exception) { 0f }
+
+private fun Bitmap.rotated(degrees: Float): Bitmap =
+    if (degrees == 0f) this
+    else Bitmap.createBitmap(this, 0, 0, width, height, android.graphics.Matrix().apply { postRotate(degrees) }, true)

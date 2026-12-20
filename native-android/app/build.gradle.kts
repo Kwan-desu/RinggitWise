@@ -11,8 +11,20 @@ android {
     applicationId = "com.ringgitwise.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "1.2.7"
+    versionCode = 18
+    versionName = "1.3.0"
+  }
+
+  signingConfigs {
+    getByName("debug") {
+      val customDebugKeystore = System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+      if (!customDebugKeystore.isNullOrBlank()) {
+        storeFile = file(customDebugKeystore)
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
+    }
   }
 
   buildTypes {

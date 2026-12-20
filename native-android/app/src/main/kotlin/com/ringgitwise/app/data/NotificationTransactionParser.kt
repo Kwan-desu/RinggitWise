@@ -21,7 +21,7 @@ data class PaymentSource(
 
 @Serializable
 data class PendingCapturedTx(
-    val id: String = "cap_${System.currentTimeMillis()}_${(1000..9999).random()}",
+    val id: String = newId("cap"),
     val date: String,
     val time: String,
     val title: String,
@@ -31,18 +31,21 @@ data class PendingCapturedTx(
     val sourceId: String,
     val sourceApp: String,
     val rawSnippet: String,
-    val capturedAtMs: Long = System.currentTimeMillis()
+    val capturedAtMs: Long = System.currentTimeMillis(),
+    val type: String = "debit" // "debit", or "transfer" for an own-wallet top up
 ) {
     fun toTransaction(asTolongBeli: Boolean = false): Transaction = Transaction(
         date = date,
         time = time,
         title = title,
         amount = amount,
-        type = "debit",
+        type = if (asTolongBeli) "debit" else type,
         category = if (asTolongBeli) "Tolong Beli (Help Buy)" else category,
         method = method,
         note = "Auto-captured from $sourceApp",
-        isHelpBuy = asTolongBeli
+        isHelpBuy = asTolongBeli,
+        sourceId = sourceId,
+        sourceText = rawSnippet
     )
 }
 
@@ -51,7 +54,10 @@ data class RecentCaptureFingerprint(
     val amountCents: Long,
     val timestampMs: Long,
     val notifKey: String,
-    val sourceId: String
+    val sourceId: String,
+    val contentHash: String = "",
+    val merchantNorm: String = "",
+    val recordedAtMs: Long = 0L
 )
 
 object PaymentSourceRegistry {
@@ -118,7 +124,7 @@ object PaymentSourceRegistry {
             displayName = "BigPay",
             methodLabel = "BigPay",
             group = PaymentSourceGroup.EWALLET,
-            packageNames = setOf("com.tpa.bigpay")
+            packageNames = setOf("com.tpaay.bigpay")
         ),
         PaymentSource(
             id = "atome",
@@ -145,10 +151,7 @@ object PaymentSourceRegistry {
             displayName = "CIMB OCTO / Clicks",
             methodLabel = "CIMB OCTO",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf(
-                "com.cimbmalaysia.octo",
-                "my.com.cimb.cimbclicks"
-            )
+            packageNames = setOf("com.cimb.cimbocto")
         ),
         PaymentSource(
             id = "pbb",
@@ -197,21 +200,21 @@ object PaymentSourceRegistry {
             displayName = "AEON Bank",
             methodLabel = "AEON Bank",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.aeonbank.mobile")
+            packageNames = setOf("com.personal.adb")
         ),
         PaymentSource(
             id = "boost_bank",
             displayName = "Boost Bank",
             methodLabel = "Boost Bank",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.boostbank.app")
+            packageNames = setOf("co.myboostbank.boostberhad")
         ),
         PaymentSource(
             id = "ryt_bank",
             displayName = "Ryt Bank",
             methodLabel = "Ryt Bank",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.rytbank.app")
+            packageNames = setOf("my.rytbank.app")
         ),
         PaymentSource(
             id = "bank_islam",
@@ -228,14 +231,14 @@ object PaymentSourceRegistry {
             displayName = "Bank Rakyat (iRakyat)",
             methodLabel = "Bank Rakyat",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.bankrakyat.irakyat")
+            packageNames = setOf("com.irakyatmob.bkrm")
         ),
         PaymentSource(
             id = "uob",
             displayName = "UOB TMRW",
             methodLabel = "UOB TMRW",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("com.uob.mighty.app")
+            packageNames = setOf("com.uob.mightymy")
         ),
         PaymentSource(
             id = "ocbc",
@@ -259,28 +262,28 @@ object PaymentSourceRegistry {
             displayName = "Standard Chartered MY",
             methodLabel = "Standard Chartered",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("com.scb.my.mobile")
+            packageNames = setOf("air.app.scb.breeze.android.main.my.prod")
         ),
         PaymentSource(
             id = "alliance",
             displayName = "Alliance Bank",
             methodLabel = "Alliance Bank",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.alliancebank.allianceonline")
+            packageNames = setOf("com.alliance.AOPMobileApp")
         ),
         PaymentSource(
             id = "affin",
             displayName = "AffinAlways (Affin Bank)",
             methodLabel = "Affin Bank",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.affinbank.affinalways")
+            packageNames = setOf("com.affin.mobilebanking")
         ),
         PaymentSource(
             id = "bsn",
             displayName = "myBSN",
             methodLabel = "BSN",
             group = PaymentSourceGroup.BANK,
-            packageNames = setOf("my.com.bsn.mybsn")
+            packageNames = setOf("com.bsn.mybsn")
         ),
         PaymentSource(
             id = "wise",
@@ -308,54 +311,73 @@ object PaymentSourceRegistry {
 
 object NotificationTransactionParser {
 
-    private val otpRegex = Regex(
-        """\b(otp|tac|pac|secure2u|approve this|authori[sz]e|verification code|one[- ]time|passcode|login attempt|reset password|pin code)\b""",
-        RegexOption.IGNORE_CASE
+    private fun rx(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
+
+    private val otpRegex = rx(
+        """\b(otp|tac|pac|secure2u|approve this|authori[sz]e|verification code|one[- ]time|passcode|login attempt|reset password|pin code)\b"""
     )
 
-    private val promoRegex = Regex(
-        """\b(cashback|voucher|promo|promocode|discount|stand a chance|win\s+rm|win\s+myr|lucky draw|earn up to|reward points|limited time|exclusive offer|apply now|instal?ment plan|referral|invite friends|up to \d+%)\b""",
-        RegexOption.IGNORE_CASE
+    /** Always advertising, whatever else the message says. */
+    private val hardPromoRegex = rx(
+        """\b(stand a chance|win\s+(?:rm|myr)|lucky draw|earn up to|limited time|exclusive offer|apply now|invite friends|up to \d+%)"""
     )
 
-    private val failedRegex = Regex(
-        """\b(failed|declined|unsuccessful|rejected|cancell?ed|refund(?:ed)?|revers(?:ed|al)|insufficient|expired|unable to process|tidak berjaya)\b""",
-        RegexOption.IGNORE_CASE
+    /** Words that real receipts also use ("you earned 15 reward points"). */
+    private val softPromoRegex = rx("""\b(cashback|voucher|promo|promocode|discount|reward points|referral|instal?ment plan)\b""")
+
+    private val completedRegex = rx(
+        """\b(you(?:'ve| have)? (?:paid|spent)|paid\s+(?:rm|myr)|spent\s+(?:rm|myr)|payment (?:of|to|successful|was successful)|successful payment|charged|debited|deducted|transaction of|order confirmed|dibayar|membayar)\b|(?:visa|mastercard|amex|mydebit|card)\b.{0,8}\d{4}"""
     )
 
-    private val incomingCreditRegex = Regex(
-        """\b(you(?:'ve| have)? received|received\s+(?:rm|myr)|credited|money received|incoming transfer|transferred to your|deposited|top[\s-]*up successful|reload successful|added to your wallet|duitnow received|telah menerima|dikreditkan|salary credited|cash in)\b""",
-        RegexOption.IGNORE_CASE
+    private val failedRegex = rx(
+        """\b(failed|declined|unsuccessful|rejected|cancell?ed|refund(?:ed)?|revers(?:ed|al)|insufficient|expired|unable to process|tidak berjaya|gagal|ditolak(?!\s+dari))\b"""
     )
 
-    private val debitSignalRegex = Regex(
-        """\b(paid|payment|spent|spend|charged|purchase[d]?|deducted|debited|sent\s+(?:rm|myr)|transferred\s+(?:rm|myr)|transfer of|duitnow\s*qr|qr\s*pay|scan\s*&\s*pay|tap\s*&\s*pay|card ending|debit card|credit card|used at|transaction of|bayaran|dibayar|pembelian|tolak|ditolak|berjaya dibayar|successful payment|auto[- ]debit|bill payment|order confirmed|e-?wallet payment|paid via|pay with)\b""",
-        RegexOption.IGNORE_CASE
+    /** Announces a future payment or a temporary hold, not money that has left. */
+    private val notYetRegex = rx(
+        """\b(is due|due (?:on|date|in|soon)|upcoming|scheduled|reminder|temporary hold|on hold|pre-?auth\w*|pending|overdue|minimum payment|will be (?:charged|debited|deducted)|akan (?:ditolak|dicaj))\b"""
     )
 
-    private val amountRegex = Regex(
-        """(?:RM|MYR)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)""",
-        RegexOption.IGNORE_CASE
+    private val incomingRegex = rx(
+        """\b(you(?:'ve| have)? received|received\s+(?:rm|myr)|credited|money received|incoming (?:transfer|duitnow)|transferred to your|deposited|top[\s-]*up successful|reload successful|added to your wallet|duitnow received|telah menerima|dikreditkan|cash in|(?:paid|sent) you|to you(?!r)|kepada anda)\b""" +
+            """|(?<!charged )(?<!debited )\bto your (?:\w+ ){0,2}(?:account|wallet)\b""" +
+            """|\btransfer(?:red)? (?:of )?(?:rm|myr)\s*[\d,.]+ from (?!your|my|savings|current|acc|a/c)"""
     )
 
-    private val merchantPattern1 = Regex(
-        """(?:paid|payment|sent|transferred|bayaran|dibayar)\s+(?:of\s+)?(?:RM|MYR)\s*[0-9,.]+\s+(?:to|kepada|at|di)\s+([^\n.;|]+)""",
-        RegexOption.IGNORE_CASE
+    private val debitSignalRegex = rx(
+        """\b(paid|payment|spent|spend|charged|purchased?|deducted|debited|sent\s+(?:rm|myr)|transferred\s+(?:rm|myr)|transfer of|duitnow\s*(?:qr|rm|to)|qr\s*pay|scan\s*&\s*pay|tap\s*&\s*pay|card ending|debit card|credit card|used at|transaction of|bayaran|dibayar|membayar|pembelian|ditolak dari(?:pada)?|auto[- ]debit|order confirmed|e-?wallet payment|pay with)\b"""
     )
 
-    private val merchantPattern2 = Regex(
-        """(?:RM|MYR)\s*[0-9,.]+\s+(?:at|to|di|kepada|for)\s+([^\n.;|]+)""",
-        RegexOption.IGNORE_CASE
+    /**
+     * The whole number is always taken: the letters "RM" must start a word, and the digits must
+     * end where the match ends, so RM1250.00 can never be read as RM125.
+     */
+    private val amountRegex = rx(
+        """(?<![A-Za-z0-9])(?:RM|MYR)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)(?![0-9])"""
+    )
+    /** A payment word after the label wins: "Ref RM123456: Paid RM 15.00" is a payment of RM 15. */
+    private val notPaymentBefore = rx(
+        """\b(balance|baki|bal|available|avail|limit|ref(?:erence)?(?: no)?|cashback|earned|voucher|discount|saved?|rebate)\b(?![^.]*\b(?:paid|spent|charged|debited|deducted|dibayar|membayar)\b)[^.]*$"""
+    )
+    private val notPaymentAfter = rx("""^\s*(?:in |of )?(cashback|voucher|discount|off|rebate|reward|balance|minimum)\b""")
+    private val paymentBefore = rx("""\b(paid|payment|spent|charged|deducted|debited|transferred|transfer|sent|purchase|transaction|bayaran|dibayar|membayar|duitnow)\b[^.]*$""")
+
+    private val merchantPattern1 = rx("""(?:paid|payment|sent|transferred|transfer|bayaran|dibayar|membayar|duitnow)\s+(?:of\s+)?(?:RM|MYR)\s*[0-9,.]+\s+(?:to|kepada|at|di)\s+([^\n;|]+)""")
+    private val merchantPattern2 = rx("""(?:RM|MYR)\s*[0-9,.]+\s+(?:was\s+|has been\s+)?(?:charged\s+|spent\s+|paid\s+)?(?:at|to|di|kepada|for)\s+([^\n;|]+)""")
+    private val merchantPattern3 = rx("""\b(?:at|to|di|kepada)\s+([A-Za-z0-9][^\n;|]{2,60})""")
+
+    private val trailingNoiseRegex = rx(
+        """\s+(?:via\s+.*|using\s+.*|with\s+.*|from\s+your\s+.*|on\s+\d{1,2}[\s/].*|at\s+\d{1,2}[:.].*|(?:is|was|has)\s+.*|successful(?:ly)?.*|berjaya.*|and\s+(?:earned|you).*|ref[:\s].*|card ending.*)$"""
     )
 
-    private val merchantPattern3 = Regex(
-        """(?:at|to|di|kepada)\s+([A-Za-z0-9][^\n.;|]{2,48}?)(?:\s+(?:on|via|using|with|was|is|has|successfully|ref|card|ending|at\s+\d)\b|$)""",
-        RegexOption.IGNORE_CASE
+    /** A bank payment that only moves the user's own money into an eWallet. */
+    private val walletTopUpRegex = rx(
+        """^(?:touch\s*['’]?n\s*go|tng)(?!.*\b(?:rfid|toll|parking)\b)|^(?:grabpay|bigpay|mae)\b(?!.*\bcafe\b)|\b(?:grab|shopee|shopeepay|boost|setel|tng)\b.*\b(?:e-?wallet|wallet|reload|top[\s-]*up)\b"""
     )
 
-    private val trailingNoiseRegex = Regex(
-        """\s+(?:via\s+DuitNow.*|using\s+.*|with\s+your\s+.*|on\s+\d{1,2}\s+[A-Za-z]+.*|was\s+successful.*|successfully.*|ref[:\s].*)$""",
-        RegexOption.IGNORE_CASE
+    /** Payment-method wording that says nothing about what was bought. */
+    private val methodNoise = rx(
+        """touch\s*['’]?n\s*go(?:\s*e-?wallet)?|tng\s*e-?wallet|grabpay|shopeepay|(?:credit|debit)\s*card|(?:available\s*)?credit\s*limit|bill payment"""
     )
 
     private val genericTitles = setOf(
@@ -366,18 +388,40 @@ object NotificationTransactionParser {
         "gxbank", "aeon bank", "boost bank", "ryt bank", "bank islam",
         "bank rakyat", "uob tmrw", "ocbc", "hsbc", "standard chartered",
         "alliance bank", "affinalways", "mybsn", "wise", "notification",
-        "payment alert", "debit alert", "card transaction"
+        "payment alert", "debit alert", "card transaction", "duitnow", "duitnow qr", "duitnow transfer"
     )
+
+    private val redactedRegex = Regex(
+        """^(?:contents hidden|sensitive notification content hidden|hidden content)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val legalSuffixRegex = Regex(
+        """\b(sdn\.?\s*bhd\.?|bhd\.?|plt|enterprise|trading|malaysia|my)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun normalizeMerchant(raw: String): String {
+        val cleaned = raw
+            .lowercase(Locale.ROOT)
+            .replace(legalSuffixRegex, " ")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned
+    }
 
     fun parse(
         packageName: String,
         title: String,
         text: String,
         bigText: String = "",
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        extraTextLines: List<String> = emptyList(),
+        subText: String = ""
     ): PendingCapturedTx? {
         val source = PaymentSourceRegistry.findByPackage(packageName) ?: return null
-        return parseWithSource(source, title, text, bigText, timestampMs)
+        return parseWithSource(source, title, text, bigText, timestampMs, extraTextLines, subText)
     }
 
     fun parseWithSource(
@@ -385,82 +429,124 @@ object NotificationTransactionParser {
         title: String,
         text: String,
         bigText: String = "",
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        extraTextLines: List<String> = emptyList(),
+        subText: String = ""
     ): PendingCapturedTx? {
-        val body = bigText.ifBlank { text }.trim()
         val cleanTitle = title.trim()
-        val combined = "$cleanTitle $body".trim()
+        val fallbackLine = extraTextLines.lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val primaryBody = bigText.ifBlank { text }.trim()
+        val body = when {
+            primaryBody.isNotBlank() && amountRegex.containsMatchIn(primaryBody) -> primaryBody
+            fallbackLine.isNotBlank() && amountRegex.containsMatchIn(fallbackLine) -> fallbackLine
+            primaryBody.isNotBlank() -> primaryBody
+            fallbackLine.isNotBlank() -> fallbackLine
+            else -> subText.trim()
+        }
+        if (redactedRegex.matches(body) || redactedRegex.matches(cleanTitle)) return null
+        val combined = "$cleanTitle\n$body".trim()
         if (combined.isBlank()) return null
 
         if (otpRegex.containsMatchIn(combined)) return null
-        if (promoRegex.containsMatchIn(combined)) return null
+        if (hardPromoRegex.containsMatchIn(combined)) return null
+        if (softPromoRegex.containsMatchIn(combined) && !completedRegex.containsMatchIn(combined)) return null
         if (failedRegex.containsMatchIn(combined)) return null
-        if (incomingCreditRegex.containsMatchIn(combined)) return null
+        if (notYetRegex.containsMatchIn(combined)) return null
+        if (incomingRegex.containsMatchIn(combined)) return null
 
         if (source.group != PaymentSourceGroup.WALLET && !debitSignalRegex.containsMatchIn(combined)) {
             return null
         }
 
-        val amountMatch = amountRegex.find(combined) ?: return null
-        val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
+        val amount = findAmount(combined) ?: return null
         if (amount <= 0.0 || amount > 500_000.0) return null
 
-        val rawMerchant = extractMerchant(body, cleanTitle, source)
-        val merchant = cleanMerchantName(rawMerchant).ifBlank { "${source.displayName} Payment" }
+        val merchant = extractMerchant(body, cleanTitle).ifBlank { "${source.displayName} Payment" }
+        val isTopUp = source.group == PaymentSourceGroup.BANK && walletTopUpRegex.containsMatchIn(merchant)
 
-        var category = StatementParser.autoCategorize(merchant, combined)
-        if (source.id == "setel" && merchant == "${source.displayName} Payment") {
-            category = "Fuel & Transport"
+        val category = when {
+            isTopUp -> "Top Up (Credit)"
+            else -> {
+                val context = combined
+                    .replace(source.displayName, " ", ignoreCase = true)
+                    .replace(source.methodLabel, " ", ignoreCase = true)
+                    .replace(methodNoise, " ")
+                StatementParser.autoCategorize(merchant, "")
+                    .takeIf { it != CATEGORY_OTHER }
+                    ?: StatementParser.autoCategorize("", context)
+                        .takeIf { it != CATEGORY_OTHER }
+                    ?: if (source.id == "setel") "Fuel & Transport" else CATEGORY_OTHER
+            }
         }
 
         val dt = Date(timestampMs)
-        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(dt)
-        val timeStr = SimpleDateFormat("HH:mm", Locale.ENGLISH).format(dt)
-
         return PendingCapturedTx(
-            date = dateStr,
-            time = timeStr,
+            date = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(dt),
+            time = SimpleDateFormat("HH:mm", Locale.ENGLISH).format(dt),
             title = merchant,
             amount = amount,
             category = category,
             method = source.methodLabel,
             sourceId = source.id,
             sourceApp = source.displayName,
-            rawSnippet = combined.replace(Regex("\\s+"), " ").take(160),
-            capturedAtMs = timestampMs
+            rawSnippet = combined.replace(WHITESPACE, " ").take(240),
+            capturedAtMs = timestampMs,
+            type = if (isTopUp) "transfer" else "debit"
         )
     }
 
-    private fun extractMerchant(body: String, title: String, source: PaymentSource): String {
-        merchantPattern1.find(body)?.groupValues?.getOrNull(1)?.let { m ->
-            val cleaned = cleanMerchantName(m)
-            if (cleaned.isNotBlank()) return cleaned
-        }
-        merchantPattern2.find(body)?.groupValues?.getOrNull(1)?.let { m ->
-            val cleaned = cleanMerchantName(m)
-            if (cleaned.isNotBlank()) return cleaned
-        }
-        merchantPattern3.find(body)?.groupValues?.getOrNull(1)?.let { m ->
-            val cleaned = cleanMerchantName(m)
-            if (cleaned.isNotBlank()) return cleaned
-        }
+    /** Picks the amount that was paid, skipping balances, limits, references and rewards. */
+    private fun findAmount(text: String): Double? {
+        val candidates = amountRegex.findAll(text).filter { m ->
+            val before = clauseBefore(text, m.range.first)
+            val after = text.substring(m.range.last + 1).take(24)
+            !notPaymentBefore.containsMatchIn(before) && !notPaymentAfter.containsMatchIn(after)
+        }.toList()
+        val best = candidates.firstOrNull { paymentBefore.containsMatchIn(clauseBefore(text, it.range.first)) }
+            ?: candidates.firstOrNull()
+        return best?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+    }
 
-        if (title.isNotBlank() &&
-            !amountRegex.containsMatchIn(title) &&
+    /** Text leading up to [end] within the same sentence. Dots inside numbers do not end it. */
+    private fun clauseBefore(text: String, end: Int): String {
+        val head = text.substring(0, end)
+        val cut = Regex("""(?<!\d)\.|\.(?=\s)|[;\n•|!]""").findAll(head).lastOrNull()?.range?.last ?: -1
+        return head.substring(cut + 1)
+    }
+
+    private fun extractMerchant(body: String, title: String): String {
+        for (pattern in listOf(merchantPattern1, merchantPattern2, merchantPattern3)) {
+            val m = pattern.find(body)?.groupValues?.getOrNull(1) ?: continue
+            val cleaned = cleanMerchantName(m)
+            if (cleaned.isNotBlank() && !cleaned.startsWith("your ", ignoreCase = true)) return cleaned
+        }
+        if (title.isNotBlank() && !amountRegex.containsMatchIn(title) &&
             title.lowercase(Locale.ROOT) !in genericTitles
-        ) {
-            val cleaned = cleanMerchantName(title)
-            if (cleaned.isNotBlank()) return cleaned
-        }
+        ) return cleanMerchantName(title)
+        return ""
+    }
 
-        return "${source.displayName} Payment"
+    private val WHITESPACE = Regex("\\s+")
+
+    /** Ends at the first real full stop, so "MR. D.I.Y. TRADING SDN. BHD." stays in one piece. */
+    private fun cutSentence(raw: String): String {
+        for (i in raw.indices) {
+            if (raw[i] != '.') continue
+            val next = raw.getOrNull(i + 1)
+            if (next != null && !next.isWhitespace()) continue
+            val word = raw.substring(0, i).takeLastWhile { !it.isWhitespace() }
+            val abbreviation = word.contains('.') || word.length == 1 ||
+                word.lowercase(Locale.ROOT) in setOf("mr", "mrs", "ms", "dr", "sdn", "bhd", "jln", "no", "st", "co")
+            if (!abbreviation) return raw.substring(0, i)
+        }
+        return raw
     }
 
     private fun cleanMerchantName(raw: String): String {
-        var s = raw.replace(trailingNoiseRegex, "")
-        s = s.replace(Regex("\\s+"), " ").trim()
-        s = s.trim(' ', '-', ':', '.', ',', '|', '•', '*')
-        if (s.length > 48) s = s.take(48).trimEnd()
-        return s
+        var s = cutSentence(raw).replace(WHITESPACE, " ").trim()
+        s = s.replace(trailingNoiseRegex, "")
+        s = s.trim(' ', '-', ':', ',', '|', '•', '*', '!')
+        if (s.endsWith(".") && !s.dropLast(1).contains('.')) s = s.dropLast(1)
+        return s.take(48).trimEnd()
     }
 }

@@ -1,15 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only what is actually shared: update APKs, exported files and camera captures. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-files-path
-        name="external_files"
-        path="." />
-    <external-cache-path
-        name="external_cache"
-        path="." />
-    <cache-path
-        name="internal_cache"
-        path="." />
-    <files-path
-        name="internal_files"
-        path="." />
+    <external-files-path name="updates" path="Download/updates/" />
+    <cache-path name="updates_fallback" path="updates/" />
+    <cache-path name="shared" path="shared/" />
 </paths>

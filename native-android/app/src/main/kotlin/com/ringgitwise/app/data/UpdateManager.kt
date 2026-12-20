@@ -140,7 +140,7 @@ object UpdateManager {
             val destDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir, "updates")
             if (!destDir.exists()) destDir.mkdirs()
 
-            val destFile = File(destDir, fileName.ifBlank { "RinggitWise-update.apk" })
+            val destFile = File(destDir, File(fileName).name.ifBlank { "RinggitWise-update.apk" })
             if (destFile.exists()) destFile.delete()
 
             // Follow redirects (GitHub assets redirect to AWS S3 CDN)
@@ -150,6 +150,7 @@ object UpdateManager {
 
             while (true) {
                 val url = URL(currentUrl)
+                if (url.protocol != "https") throw Exception("Refusing a download that is not HTTPS")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30000
                     readTimeout = 60000
@@ -163,7 +164,9 @@ object UpdateManager {
                     code == HttpURLConnection.HTTP_SEE_OTHER ||
                     code == 307 || code == 308
                 ) {
-                    currentUrl = connection.getHeaderField("Location")
+                    val next = connection.getHeaderField("Location") ?: throw Exception("Download link is broken")
+                    connection.disconnect()
+                    currentUrl = URL(url, next).toString()
                     redirectCount++
                     if (redirectCount > 8) throw Exception("Too many redirects")
                     continue
@@ -172,27 +175,36 @@ object UpdateManager {
             }
 
             val totalBytes = connection.contentLengthLong
-            val input = connection.inputStream
-            val output = FileOutputStream(destFile)
-
-            val buffer = ByteArray(8192)
-            var bytesRead: Int
-            var totalRead: Long = 0
-
-            while (input.read(buffer).also { bytesRead = it } != -1) {
-                output.write(buffer, 0, bytesRead)
-                totalRead += bytesRead
-                if (totalBytes > 0) {
-                    val progress = (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                    withContext(Dispatchers.Main) {
-                        onProgress(progress)
+            if (connection.responseCode !in 200..299) throw Exception("Download failed (HTTP ${connection.responseCode})")
+            var totalRead = 0L
+            try {
+                connection.inputStream.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n == -1) break
+                            output.write(buffer, 0, n)
+                            totalRead += n
+                            if (totalBytes > 0) {
+                                val progress = (totalRead.toFloat() / totalBytes).coerceIn(0f, 1f)
+                                withContext(Dispatchers.Main) { onProgress(progress) }
+                            }
+                        }
                     }
                 }
+            } finally {
+                connection.disconnect()
             }
-
-            output.flush()
-            output.close()
-            input.close()
+            if (totalBytes > 0 && totalRead != totalBytes) {
+                destFile.delete()
+                throw Exception("Download was cut short. Please try again")
+            }
+            val info = context.packageManager.getPackageArchiveInfo(destFile.absolutePath, 0)
+            if (info?.packageName != context.packageName) {
+                destFile.delete()
+                throw Exception("The downloaded file is not a RinggitWise update")
+            }
 
             withContext(Dispatchers.Main) {
                 onProgress(1.0f)

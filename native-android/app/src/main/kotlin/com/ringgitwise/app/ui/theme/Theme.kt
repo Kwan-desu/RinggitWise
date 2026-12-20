@@ -124,14 +124,12 @@ private val LightGreyColorScheme = lightColorScheme(
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp)
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
-/**
- * Obsidian monochrome dark theme with Light and Light Grey alternatives.
- */
+/** Banknote teal on OLED black, with Light and Light Grey alternatives. */
 @Composable
 fun RinggitWiseTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,

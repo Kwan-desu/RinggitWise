@@ -1,6 +1,6 @@
 package com.ringgitwise.app.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,275 +22,215 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
-import com.ringgitwise.app.ui.theme.Danger
-import com.ringgitwise.app.ui.theme.Warning
-import java.util.Calendar
 
 /** Colour for budget usage: calm under 75%, amber up to 100%, red when over. */
 @Composable
 fun budgetColor(fraction: Float): Color = when {
-    fraction > 1f -> Danger
-    fraction >= 0.75f -> Warning
+    fraction > 1f -> adaptiveDangerColor()
+    fraction >= 0.75f -> adaptiveWarningColor()
     else -> MaterialTheme.colorScheme.primary
 }
 
 @Composable
 fun HomeScreen(
-    selectedMonth: String,
-    totalSpent: Double,
+    month: String,
+    today: String,
+    monthEntries: List<Transaction>,
     monthlyBudget: Double,
     todaySpent: Double,
-    dailySafeSpend: Double,
-    daysRemaining: Int,
-    recentTransactions: List<Transaction>,
     bills: List<RecurringBill>,
     goals: List<SavingsGoal>,
-    pendingClaimsTotal: Double,
-    pendingClaimsCount: Int,
+    owedTotal: Double,
+    owedCount: Int,
+    capturesToReview: Int,
+    hasRecoveredData: Boolean,
     availableUpdate: AppUpdateInfo?,
     onOpenUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onEditBudget: () -> Unit,
-    onAddExpense: () -> Unit,
+    onAdd: () -> Unit,
     onScan: () -> Unit,
     onOpenBills: () -> Unit,
-    onOpenGoals: () -> Unit,
     onPayBill: (RecurringBill) -> Unit,
+    onOpenGoals: () -> Unit,
     onOpenGoal: (SavingsGoal) -> Unit,
     onOpenActivity: () -> Unit,
     onOpenClaims: () -> Unit,
-    pendingCapturesCount: Int = 0,
-    onOpenAutoCapture: () -> Unit = {},
-    onEditTransaction: (Transaction) -> Unit = {}
+    onOpenCaptures: () -> Unit,
+    onOpenExport: () -> Unit,
+    onOpenTransaction: (Transaction) -> Unit
 ) {
-    val fraction = if (monthlyBudget > 0) (totalSpent / monthlyBudget).toFloat() else 0f
-    val accent = budgetColor(fraction)
-    val upcoming = remember(bills) {
-        val cal = Calendar.getInstance()
-        bills.filter { it.isActive && !it.isPaidThisPeriod(cal) }
-            .sortedBy { it.daysUntilDue(cal) }
-            .take(3)
+    val spent = remember(monthEntries) { monthEntries.filter { it.countsAsSpend }.sumOf { it.amount } }
+    val unpaidBills = remember(bills, today) {
+        bills.filter { it.isActive && !it.isPaidThisPeriod() }.sortedBy { it.daysUntilDue() }.take(3)
     }
-    val fixedMonthly = remember(bills) { bills.filter { it.isActive }.sumOf { it.monthlyEquivalent() } }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.lg)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(top = Space.sm, bottom = Space.xxl),
+        verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        Spacer(Modifier.height(Space.xs))
+        MonthHero(month, today, spent, monthlyBudget, todaySpent, onEditBudget)
 
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            QuickAction(Icons.Outlined.Edit, "Add", Modifier.weight(1f), onAdd)
+            QuickAction(Icons.Outlined.DocumentScanner, "Scan", Modifier.weight(1f), onScan)
+            QuickAction(Icons.Outlined.EventRepeat, "Bills", Modifier.weight(1f), onOpenBills)
+            QuickAction(Icons.Outlined.Savings, "Goals", Modifier.weight(1f), onOpenGoals)
+        }
+
+        // Things waiting for the user
+        if (hasRecoveredData) {
+            NoticeCard(Icons.Outlined.WarningAmber, adaptiveWarningColor(), "Some saved data was damaged",
+                "Readable entries were kept. Open to share the original.", onOpenExport)
+        }
+        if (capturesToReview > 0) {
+            NoticeCard(Icons.Outlined.NotificationsActive, MaterialTheme.colorScheme.primary,
+                "$capturesToReview ${if (capturesToReview == 1) "payment" else "payments"} to check", "Found in your notifications", onOpenCaptures)
+        }
+        if (owedCount > 0) {
+            NoticeCard(Icons.Outlined.VolunteerActivism, MaterialTheme.colorScheme.primary,
+                "${formatRMExact(owedTotal)} owed to you", "$owedCount ${if (owedCount == 1) "item" else "items"} not paid back", onOpenClaims)
+        }
         if (availableUpdate != null) {
-            UpdateBanner(availableUpdate.latestVersion, onOpenUpdate, onDismissUpdate)
-        }
-
-        // ---------------- Hero: month spend vs budget ----------------
-        AppCard(container = MaterialTheme.colorScheme.surfaceContainerHigh, contentPadding = PaddingValues(Space.xl)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Spent in ${formatDisplayMonth(selectedMonth)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                StatusPill(
-                    text = when {
-                        fraction > 1f -> "Over budget"
-                        fraction >= 0.75f -> "Slow down"
-                        else -> "On track"
-                    },
-                    color = accent
-                )
-            }
-            Spacer(Modifier.height(Space.sm))
-            Text(formatRMExact(totalSpent), style = MaterialTheme.typography.displayMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (totalSpent <= monthlyBudget) "${formatRMExact(monthlyBudget - totalSpent)} left of ${formatRMWhole(monthlyBudget)}"
-                    else "${formatRMExact(totalSpent - monthlyBudget)} over ${formatRMWhole(monthlyBudget)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onScan) {
-                    Icon(Icons.Outlined.DocumentScanner, contentDescription = "Scan receipt or statement", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(IconSize.md))
-                }
-                IconButton(onClick = onEditBudget) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Edit monthly budget", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(IconSize.md))
-                }
-            }
-            Spacer(Modifier.height(Space.xs))
-            SlimProgress(fraction, accent)
-            Spacer(Modifier.height(Space.lg))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                MiniStat("Today", formatRMExact(todaySpent), Modifier.weight(1f))
-                if (daysRemaining > 0) {
-                    MiniStat("Safe / day", formatRMExact(dailySafeSpend), Modifier.weight(1f))
-                    MiniStat("Days left", "$daysRemaining", Modifier.weight(1f))
-                } else {
-                    MiniStat("Avg / day", formatRMExact(dailySafeSpend), Modifier.weight(1f))
-                    MiniStat("Status", if (selectedMonth == "all") "All" else "Past", Modifier.weight(1f))
+            AppCard(contentPadding = PaddingValues(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Version ${availableUpdate.latestVersion} is ready", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onOpenUpdate) { Text("Update") }
+                    IconButton(onClick = onDismissUpdate) { Icon(Icons.Default.Close, contentDescription = "Dismiss update") }
                 }
             }
         }
 
-        // ---------------- Pending Auto-Captured Expenses ----------------
-        if (pendingCapturesCount > 0) {
-            AppCard(onClick = onOpenAutoCapture) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    IconBadge(Icons.Outlined.NotificationsActive)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "$pendingCapturesCount auto-detected ${if (pendingCapturesCount == 1) "expense" else "expenses"} ready",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            "Tap to confirm or dismiss",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        // ---------------- Pending Tolong Beli ----------------
-        if (pendingClaimsCount > 0) {
-            AppCard(onClick = onOpenClaims) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    IconBadge(Icons.Outlined.VolunteerActivism)
-                    Column(Modifier.weight(1f)) {
-                        Text("${formatRMExact(pendingClaimsTotal)} to collect", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "$pendingClaimsCount Tolong Beli ${if (pendingClaimsCount == 1) "claim" else "claims"} pending",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        // ---------------- Upcoming bills ----------------
-        SectionHeader("Upcoming bills", actionLabel = "All bills", onAction = onOpenBills)
+        SectionHeader("Bills", actionLabel = "All bills", onAction = onOpenBills)
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
-            if (upcoming.isEmpty()) {
+            if (unpaidBills.isEmpty()) {
                 ListRow(
                     icon = Icons.Outlined.EventRepeat,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    title = if (bills.isEmpty()) "Track your bills & subscriptions" else "All bills paid this period",
-                    subtitle = if (bills.isEmpty()) "Get reminded before Netflix, phone or rent is due" else "Fixed costs: ${formatRMExact(fixedMonthly)} / month",
+                    title = if (bills.isEmpty()) "Add your bills" else "Everything is paid",
+                    subtitle = if (bills.isEmpty()) "Get a reminder before rent, phone or Netflix is due" else null,
                     onClick = onOpenBills
                 )
-            } else {
-                upcoming.forEachIndexed { i, bill ->
-                    val days = bill.daysUntilDue()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.md)
-                    ) {
-                        IconBadge(
-                            icon = getCategoryIcon(bill.category),
-                            tint = if (days < 0) Danger else MaterialTheme.colorScheme.onSurfaceVariant
+            } else unpaidBills.forEach { bill ->
+                val days = bill.daysUntilDue()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.md)
+                ) {
+                    val late = days < 0
+                    IconBadge(getCategoryIcon(bill.category), if (late) adaptiveDangerColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f)) {
+                        Text(bill.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${formatRMExact(bill.amount)}, ${formatDueLabel(days).replaceFirstChar(Char::lowercase)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (late) adaptiveDangerColor() else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Column(Modifier.weight(1f)) {
-                            Text(bill.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${formatRMExact(bill.amount)} • ${formatDueLabel(days)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (days < 0) Danger else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = { onPayBill(bill) },
-                            shape = RoundedCornerShape(Radius.button),
-                            contentPadding = PaddingValues(horizontal = Space.lg),
-                            modifier = Modifier.heightIn(min = 40.dp)
-                        ) { Text("Paid") }
                     }
-                    if (i < upcoming.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FilledTonalButton(onClick = { onPayBill(bill) }, shape = RoundedCornerShape(Radius.button), modifier = Modifier.heightIn(min = 48.dp)) { Text("Mark paid") }
                 }
             }
         }
 
-        // ---------------- Goals ----------------
-        SectionHeader("Savings goals", actionLabel = "All goals", onAction = onOpenGoals)
-        if (goals.isEmpty()) {
-            AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
-                ListRow(
-                    icon = Icons.Outlined.Savings,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    title = "Start a savings goal",
-                    subtitle = "New phone, raya trip, emergency fund",
-                    onClick = onOpenGoals
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(Space.md)
-            ) {
+        if (goals.isNotEmpty()) {
+            SectionHeader("Goals", actionLabel = "All goals", onAction = onOpenGoals)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 goals.forEach { goal -> GoalMiniCard(goal) { onOpenGoal(goal) } }
             }
         }
 
-        // ---------------- Recent activity ----------------
-        SectionHeader("Recent activity", actionLabel = "See all", onAction = onOpenActivity)
-        AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
-            if (recentTransactions.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Outlined.ReceiptLong,
-                    title = "No expenses yet",
-                    message = "Tap + to log your first expense or scan a receipt",
-                    actionLabel = "Add expense",
-                    onAction = onAddExpense
-                )
-            } else {
-                recentTransactions.forEachIndexed { i, tx ->
-                    CompactTransactionRow(tx = tx, onClick = { onEditTransaction(tx) })
-                    if (i < recentTransactions.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
+        SectionHeader(if (month == today.take(7)) "Recent" else formatDisplayMonth(month), actionLabel = "See all", onAction = onOpenActivity)
+        val recent = remember(monthEntries) { monthEntries.newestFirst().take(6) }
+        if (recent.isEmpty()) {
+            AppCard {
+                EmptyState(Icons.Outlined.ReceiptLong, "No entries in ${formatDisplayMonth(month)}", "Add what you spend, or scan a receipt.", actionLabel = "Add entry", onAction = onAdd)
+            }
+        } else {
+            AppCard(contentPadding = PaddingValues(vertical = Space.sm)) {
+                recent.forEach { tx -> TransactionRow(tx, onClick = { onOpenTransaction(tx) }, dateLabel = dayHeading(tx.date, today).substringAfter(", ").removeSuffix(" " + today.take(4))) }
             }
         }
-
-        // Clearance for the bottom bar / centre button
-        Spacer(Modifier.height(96.dp))
     }
 }
 
 @Composable
-private fun UpdateBanner(version: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(Radius.card),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth()
+private fun MonthHero(month: String, today: String, spent: Double, budget: Double, todaySpent: Double, onEditBudget: () -> Unit) {
+    val thisMonth = today.take(7)
+    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    val fraction = if (budget > 0) (spent / budget).toFloat() else 0f
+    val left = budget - spent
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.hero))
+            .background(glassSurfaceColor(MaterialTheme.colorScheme.primaryContainer))
+            .banknoteLines(ink.copy(alpha = 0.07f))
+            .padding(Space.xl)
     ) {
-        Row(
-            modifier = Modifier.padding(start = Space.lg, end = Space.xs, top = Space.sm, bottom = Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.md)
-        ) {
-            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            Column(Modifier.weight(1f)) {
-                Text("Update available", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("Version $version is ready", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(if (month == "all") "Spent in total" else "Spent in ${formatDisplayMonth(month)}", style = MaterialTheme.typography.titleSmall, color = ink)
+        Spacer(Modifier.height(Space.xs))
+        MoneyText(spent, MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold), color = ink)
+        if (month != "all") {
+            Spacer(Modifier.height(Space.lg))
+            LinearProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                color = if (fraction >= 0.75f) budgetColor(fraction) else ink,
+                trackColor = ink.copy(alpha = 0.18f),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (left >= 0) "${formatRMExact(left)} left of ${formatRMWhole(budget)}" else "${formatRMExact(-left)} over ${formatRMWhole(budget)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (left < 0) adaptiveDangerColor() else ink,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onEditBudget) { Icon(Icons.Outlined.Tune, contentDescription = "Change monthly budget", tint = ink) }
             }
-            Button(onClick = onOpen, shape = CircleShape) { Text("Update") }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss update", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        val facts = when {
+            month == thisMonth -> {
+                val daysLeft = daysInMonth(month) - today.takeLast(2).toInt() + 1
+                listOf("Today" to formatRMExact(todaySpent), "You can spend per day" to formatRMExact((left / daysLeft).coerceAtLeast(0.0)))
+            }
+            month != "all" && month < thisMonth -> listOf("Average per day" to formatRMExact(spent / daysInMonth(month)))
+            else -> emptyList()
+        }
+        if (facts.isNotEmpty()) {
+            Spacer(Modifier.height(Space.xs))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
+                facts.forEach { (label, value) ->
+                    Column {
+                        Text(label, style = MaterialTheme.typography.bodySmall, color = ink)
+                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(Radius.card), color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer), border = glassCardBorder(), modifier = modifier) {
+        Column(Modifier.padding(vertical = Space.md), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(IconSize.lg))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun NoticeCard(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
+    AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) { ListRow(icon, tint, title, subtitle, onClick = onClick) }
 }
 
 @Composable
 fun StatusPill(text: String, color: Color) {
-    Surface(shape = CircleShape, color = color.copy(alpha = 0.16f)) {
+    Surface(shape = CircleShape, color = color.copy(alpha = 0.14f)) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
@@ -302,85 +242,20 @@ fun StatusPill(text: String, color: Color) {
 }
 
 @Composable
-private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(Radius.chip),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-        modifier = modifier
-    ) {
-        Column(Modifier.padding(horizontal = Space.md, vertical = Space.md)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
 fun GoalMiniCard(goal: SavingsGoal, onClick: () -> Unit) {
     val color = parseHex(goal.colorHex)
     val progress = if (goal.target > 0) (goal.saved / goal.target).toFloat() else 0f
-    Card(
-        onClick = onClick,
-        modifier = Modifier.width(156.dp),
-        shape = RoundedCornerShape(Radius.card),
-        colors = glassCardColors(MaterialTheme.colorScheme.surfaceContainer),
-        border = appCardBorder()
-    ) {
-        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            ProgressRing(progress, color, size = 56.dp, stroke = 6.dp) {
-                Icon(goalIcon(goal.iconKey), contentDescription = null, tint = color, modifier = Modifier.size(IconSize.md))
-            }
-            Text(goal.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${formatRMWhole(goal.saved)} / ${formatRMWhole(goal.target)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-            Text("${(progress * 100).toInt().coerceAtMost(999)}%", style = MaterialTheme.typography.labelLarge, color = color)
+    AppCard(onClick = onClick, modifier = Modifier.width(164.dp)) {
+        ProgressRing(progress, color, size = 56.dp, stroke = 6.dp) {
+            Icon(goalIcon(goal.iconKey), contentDescription = null, tint = color, modifier = Modifier.size(IconSize.md))
         }
-    }
-}
-
-@Composable
-fun CompactTransactionRow(tx: Transaction, onClick: () -> Unit = {}) {
-    val color = CategoryRegistry.resolveColor(tx.category)
-    val isCredit = tx.type == "credit"
-    val cleanTitle = tx.title.replace(Regex("\\s+"), " ").trim().ifEmpty { tx.category }
-    val cleanMethod = tx.method.replace(Regex("\\s+"), " ").trim()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.chip))
-            .clickable(onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(vertical = Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.md)
-    ) {
-        IconBadge(getCategoryIcon(tx.category), color)
-        Column(Modifier.weight(1f)) {
-            Text(cleanTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                buildString {
-                    append(tx.category)
-                    if (cleanMethod.isNotEmpty()) append(" • ").append(cleanMethod)
-                    append(" • ").append(tx.date.takeLast(5))
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Spacer(Modifier.height(Space.md))
+        Text(goal.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            (if (isCredit) "+" else "-") + formatRMExact(tx.amount),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            softWrap = false,
-            maxLines = 1,
-            color = if (isCredit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            "${formatRMWhole(goal.saved)} of ${formatRMWhole(goal.target)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
         )
     }
 }

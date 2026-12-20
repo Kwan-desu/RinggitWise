@@ -2,87 +2,62 @@
 
 Malaysian personal finance app for Android built with Kotlin and Jetpack Compose.
 
-[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.2.7)
-[![Android](https://img.shields.io/badge/Android-8.0%20to%2016%20(API%2024--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.3.0)
+[![Android](https://img.shields.io/badge/Android-7.0%20to%2016%20(API%2024--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Currency](https://img.shields.io/badge/Currency-RM-10B981)](#)
 [![License](https://img.shields.io/badge/License-Non--Commercial_%2F_Source--Required-D97706.svg)](LICENSE)
 
-Built exclusively for **Malaysian Ringgit (RM)** tracking. Includes an interactive **180° Half Pie** and **360° Donut** spending view with custom categories, **Tolong Beli** claim tracking with one-tap WhatsApp sharing, offline **Google ML Kit OCR** plus **Gemini AI** receipt scanning, recurring bill reminders, and savings goals.
+Built for **Malaysian Ringgit (RM)** tracking. Every payment opens as a **torn-paper receipt** showing the bank or eWallet it came from. It also tracks **Tolong Beli** claims with WhatsApp sharing, scans receipts offline with **Google ML Kit OCR** or with **Gemini AI**, reminds you about bills, and tracks savings goals.
 
 ---
 
-## Preview
-
 <div align="center">
-  <img src="docs/screenshots/hero_preview.svg" alt="RinggitWise App Showcase" width="100%" style="border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,0.35);" />
-</div>
-
-<br/>
-
-<div align="center">
-  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.2.7/RinggitWise-v1.2.7.apk">
-    <img src="https://img.shields.io/badge/Download_APK-v1.2.7-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
+  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.3.0/RinggitWise-v1.3.0.apk">
+    <img src="https://img.shields.io/badge/Download_APK-v1.3.0-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
   </a>
 </div>
 
 ---
 
-## Key Screens
+## Screens
 
-<div align="center">
-  <table>
-    <tr>
-      <th align="center" width="25%">Home & Budget</th>
-      <th align="center" width="25%">Insights & Custom Categories</th>
-      <th align="center" width="25%">Activity & Tolong Beli</th>
-      <th align="center" width="25%">AI & OCR Scanner</th>
-    </tr>
-    <tr>
-      <td align="center"><img src="docs/screenshots/home_preview.svg" width="100%" alt="Home Budget & Quick Actions" /></td>
-      <td align="center"><img src="docs/screenshots/insights_preview.svg" width="100%" alt="Insights & 180 Half Pie" /></td>
-      <td align="center"><img src="docs/screenshots/ledger_preview.svg" width="100%" alt="Activity Ledger & Claims" /></td>
-      <td align="center"><img src="docs/screenshots/ocr_scanner_preview.svg" width="100%" alt="ML Kit & Gemini Receipt Scanner" /></td>
-    </tr>
-    <tr>
-      <td align="center"><sub>Monthly RM budget pace, safe daily spend, quick actions & upcoming bills</sub></td>
-      <td align="center"><sub>180° Arch & 360° Donut with custom category slices & center focus</sub></td>
-      <td align="center"><sub>Tolong Beli claim tracking, settlement status & payment method pills</sub></td>
-      <td align="center"><sub>Offline local OCR (ML Kit) & Gemini AI multimodal receipt parsing</sub></td>
-    </tr>
-  </table>
-</div>
+| Home | Receipt | Activity | Insights |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/home.webp" width="200" alt="Home screen" /> | <img src="docs/screenshots/receipt.webp" width="200" alt="Receipt screen" /> | <img src="docs/screenshots/activity.webp" width="200" alt="Activity screen" /> | <img src="docs/screenshots/insights.webp" width="200" alt="Insights screen" /> |
+| Budget left, what you can spend per day, and bills | A cut-paper receipt for each payment | Every payment with its bank or eWallet | Daily spending and top categories |
+
+Sample data.
 
 ---
 
 ## Features
 
-### 1. Insights & Custom Categories (`v1.2.3`)
-- View monthly RM spending in **180° Half Pie** and **360° Donut** charts, **Ranked Bars**, or a 31-day daily burn timeline.
-- User-created custom categories appear directly inside chart slices using their selected vector icon and color.
-- Tap any category chip below the chart to focus the center readout with the exact RM total, spend share, transaction count, and a `+ Log` shortcut.
+### 1. Receipts
+- Tap any payment to open it as a cut-paper receipt with the logo and colours of the bank or eWallet, such as Touch 'n Go eWallet, MAE, CIMB OCTO or GrabPay.
+- Share the receipt as an image. It is marked as a personal record, not proof of payment.
 
-### 2. Tolong Beli Claims
-- Mark expenses paid on behalf of family or friends with a recipient tag (such as `Mum`, `Roommate`, or `Bro`).
-- Track payment methods with pills for **DuitNow QR**, **Touch 'n Go eWallet**, **MAE**, **Debit Card**, and **Cash**.
-- Share claim summaries over WhatsApp and switch settlement status between **Unpaid** and **Settled**.
+### 2. Insights
+- One daily spending chart, plus ranked lists of categories and payment methods. Custom categories keep their own icon and colour.
+- Refunds, money in and transfers don't count as spending.
 
-### 3. Unified Smart Scan & Notification Auto-Capture
-- **Auto-Routing Smart Scan:** One unified screen for **Camera**, **Gallery**, **PDF**, and **Statement Text Paste** that automatically routes to the best engine—**Google Gemini** (`gemini-2.5-flash`) with offline **Google ML Kit OCR** fallback for images, offline `StatementParser` first with Gemini fallback for text, and Gemini for PDFs.
-- **Notification Auto-Capture (opt-in, on-device):** Detects payments from **Samsung Pay / Wallet**, **Google Wallet**, Malaysian eWallets, and major Malaysian banks with 3-minute duplicate protection and **Instant Auto-Log** (with Undo / Tolong Beli actions) or **Review First** queue modes.
+### 3. Tolong Beli claims
+- Tag what you paid for family or friends, share the total over WhatsApp, and mark it as paid back.
 
-### 4. Bills & Savings Goals
-- Schedules recurring utility, rent, and subscription bill reminders in the background via **Android WorkManager**.
-- Tracks progress toward individual savings targets.
+### 4. Smart Scan and payment notifications
+- **Smart Scan:** camera, gallery, PDF or pasted text. Pictures and text can be read on the phone. PDFs need your own Gemini key (default model `gemini-3.5-flash-lite`, changeable in Settings).
+- **Payment notifications (opt-in, read on the phone):** finds payments in notifications from Samsung Wallet, Google Wallet, Malaysian eWallets and banks. They can be saved automatically or wait for you to check them. One payment reported by both a wallet and a bank is saved once.
+- **Automation:** save a payment from Samsung Modes and Routines, Tasker, MacroDroid, the app shortcut or the share menu.
 
-### 5. UI, Theme & Home-Screen Widget
-- Features a true OLED **Obsidian Black** dark theme (with crisp monochrome accents), plus **Light** (pure white), **Light Grey** (soft neutral grey), and **System** modes with **Material You** wallpaper tinting and configurable surface opacity.
-- Includes a theme-adaptive home-screen widget (Dark, Light, and Light Grey) showing today's spend, monthly budget progress, daily safe allowance, upcoming bill, and quick-add trigger—resizing smoothly from `4x2` down to a compact `1x2` vertical card.
-- Uses Material vector icons throughout the UI instead of placeholder emojis.
+### 5. Bills and savings goals
+- Reminders for recurring bills. A missed bill stays overdue until you mark it as paid.
+- Progress towards each savings goal.
 
-### 6. In-App Updater
-- Checks GitHub Releases for newer builds and downloads updated APKs inside the app.
+### 6. Look, backup and updates
+- Dark, light and system themes, optional Material You colours, and a home-screen widget.
+- Export to CSV, or back up and restore. Restoring can be undone.
+- Checks GitHub Releases for new versions.
 
 ---
 
@@ -90,8 +65,8 @@ Built exclusively for **Malaysian Ringgit (RM)** tracking. Includes an interacti
 
 Download the debug APK directly from the latest GitHub release:
 
-- **Latest Release:** [RinggitWise-v1.2.7.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.2.7)
-- **Minimum Android:** Android 8.0 (API 24)
+- **Latest Release:** [RinggitWise-v1.3.0.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.3.0)
+- **Minimum Android:** Android 7.0 (API 24)
 - **Target Android:** Android 16 (API 36)
 
 ---
@@ -123,9 +98,15 @@ The generated APK is written to `native-android/app/build/outputs/apk/debug/app-
 | Offline OCR | Google ML Kit Text Recognition (`com.google.mlkit:text-recognition`) |
 | Cloud AI | Google Gemini API |
 | Background Work | AndroidX WorkManager |
-| Local Storage | Encrypted SharedPreferences + Kotlinx Serialization |
+| Local Storage | App-private SharedPreferences + Kotlinx Serialization (the Gemini key is encrypted with Android Keystore) |
 | Image Loading | Coil Compose |
 | State Management | StateFlow + Unidirectional Data Flow |
+
+---
+
+## Trademarks
+
+Bank and eWallet names and logos belong to their owners. RinggitWise uses them only to show which service a payment came from. It is not affiliated with or endorsed by any of them.
 
 ---
 

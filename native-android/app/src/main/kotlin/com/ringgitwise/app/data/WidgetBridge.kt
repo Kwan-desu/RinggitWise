@@ -29,11 +29,7 @@ object WidgetBridge {
     const val PREFS = "ringgitwise_native_prefs"
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun loadTransactions(context: Context): List<Transaction> = try {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("transactions_json", null)
-            ?.let { json.decodeFromString<List<Transaction>>(it) } ?: emptyList()
-    } catch (_: Exception) { emptyList() }
+    fun loadTransactions(context: Context): List<Transaction> = TransactionStore.read(context)
 
     fun loadBills(context: Context): List<RecurringBill> = try {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -52,10 +48,10 @@ object WidgetBridge {
         val now = Date()
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(now)
         val month = SimpleDateFormat("yyyy-MM", Locale.ENGLISH).format(now)
-        val expenses = loadTransactions(context).filter { it.amount > 0 && it.type != "credit" }
+        val expenses = loadTransactions(context).filter { it.countsAsSpend }
         val todaySpent = expenses.filter { it.date == today }.sumOf { it.amount }
         val monthSpent = expenses.filter { it.date.startsWith(month) }.sumOf { it.amount }
-        val remaining = (budget - monthSpent).coerceAtLeast(0.0)
+        val remaining = budget - monthSpent // negative when over budget
         val cal = Calendar.getInstance()
         val daysLeft = (cal.getActualMaximum(Calendar.DAY_OF_MONTH) - cal.get(Calendar.DAY_OF_MONTH) + 1).coerceAtLeast(1)
         val nextBill = loadBills(context).filter { it.isActive }.minByOrNull { it.daysUntilDue(cal) }
@@ -64,7 +60,7 @@ object WidgetBridge {
             monthSpent = monthSpent,
             budget = budget,
             remaining = remaining,
-            dailySafe = remaining / daysLeft,
+            dailySafe = remaining.coerceAtLeast(0.0) / daysLeft,
             nextBillName = nextBill?.name,
             nextBillDays = nextBill?.daysUntilDue(cal)
         )

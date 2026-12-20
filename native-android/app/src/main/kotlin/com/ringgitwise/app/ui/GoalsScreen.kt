@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.GOAL_COLORS
 import com.ringgitwise.app.data.GOAL_ICON_KEYS
+import com.ringgitwise.app.data.MoneyInput
 import com.ringgitwise.app.data.SavingsGoal
 import java.text.SimpleDateFormat
 import java.util.*
@@ -209,10 +210,12 @@ private fun GoalDetailSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val months = if (goal.deadline.isNotBlank()) monthsUntil(goal.deadline) else null
-            if (remaining > 0 && months != null) {
-                StatusPill("Save ${formatRMExact(remaining / months)} / month to hit ${prettyDate(goal.deadline)}", color)
+            if (remaining > 0 && goal.deadline.isNotBlank() && goal.deadline < isoDate(0)) {
+                Text("The date ${prettyDate(goal.deadline)} has passed. Edit the goal to pick a new one.", style = MaterialTheme.typography.bodyMedium, color = adaptiveWarningColor())
+            } else if (remaining > 0 && months != null) {
+                StatusPill("Save ${formatRMExact(remaining / months)} a month to reach it by ${prettyDate(goal.deadline)}", color)
             } else if (remaining <= 0) {
-                StatusPill("Goal reached. Nice one!", color)
+                StatusPill("Goal reached", color)
             }
 
             Text("Add money", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
@@ -228,27 +231,27 @@ private fun GoalDetailSheet(
             }
             OutlinedTextField(
                 value = custom,
-                onValueChange = { custom = it.filter { c -> c.isDigit() || c == '.' } },
-                label = { Text("Custom amount (RM)") },
+                onValueChange = { custom = MoneyInput.sanitize(it) },
+                label = { Text("Other amount (RM)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                val v = custom.toDoubleOrNull()
+                val v = MoneyInput.parse(custom)
                 OutlinedButton(
-                    onClick = { if (v != null && v > 0) { onContribute(-v); custom = "" } },
-                    enabled = v != null && v > 0 && goal.saved > 0,
+                    onClick = { if (v != null) { onContribute(-v); custom = "" } },
+                    enabled = v != null && v <= goal.saved,
                     shape = CircleShape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Withdraw") }
+                ) { Text("Take out") }
                 Button(
-                    onClick = { if (v != null && v > 0) { onContribute(v); custom = "" } },
-                    enabled = v != null && v > 0,
+                    onClick = { if (v != null) { onContribute(v); custom = "" } },
+                    enabled = v != null,
                     shape = CircleShape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Deposit") }
+                ) { Text("Add") }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -291,17 +294,17 @@ private fun GoalEditorSheet(
     onSave: (SavingsGoal) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
-    var target by remember { mutableStateOf(initial?.target?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
-    var saved by remember { mutableStateOf(initial?.saved?.let { if (it == 0.0) "" else if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
+    var target by remember { mutableStateOf(initial?.target?.let(MoneyInput::format) ?: "") }
+    var saved by remember { mutableStateOf(initial?.saved?.takeIf { it > 0 }?.let(MoneyInput::format) ?: "") }
     var colorHex by remember { mutableStateOf(initial?.colorHex ?: GOAL_COLORS.first()) }
     var iconKey by remember { mutableStateOf(initial?.iconKey ?: "savings") }
     var deadline by remember { mutableStateOf(initial?.deadline ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
     var triedSave by remember { mutableStateOf(false) }
 
-    val targetVal = target.toDoubleOrNull()
+    val targetVal = MoneyInput.parse(target)
     val nameError = name.isBlank()
-    val targetError = targetVal == null || targetVal <= 0
+    val targetError = targetVal == null
 
     ModalBottomSheet(onDismissRequest = onDismiss, shape = RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero)) {
         Column(
@@ -322,7 +325,7 @@ private fun GoalEditorSheet(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 OutlinedTextField(
-                    value = target, onValueChange = { target = it.filter { c -> c.isDigit() || c == '.' } },
+                    value = target, onValueChange = { target = MoneyInput.sanitize(it) },
                     label = { Text("Target (RM)") },
                     isError = triedSave && targetError,
                     supportingText = if (triedSave && targetError) {{ Text("Above 0") }} else null,
@@ -330,7 +333,7 @@ private fun GoalEditorSheet(
                     shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
-                    value = saved, onValueChange = { saved = it.filter { c -> c.isDigit() || c == '.' } },
+                    value = saved, onValueChange = { saved = MoneyInput.sanitize(it) },
                     label = { Text("Saved so far") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)
@@ -397,7 +400,7 @@ private fun GoalEditorSheet(
                             base.copy(
                                 name = name.trim(),
                                 target = targetVal!!,
-                                saved = saved.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                                saved = MoneyInput.parseOrZero(saved) ?: 0.0,
                                 colorHex = colorHex,
                                 iconKey = iconKey,
                                 deadline = deadline

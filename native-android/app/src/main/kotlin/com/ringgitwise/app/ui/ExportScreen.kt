@@ -17,9 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.ringgitwise.app.data.ExportManager
 import com.ringgitwise.app.data.FinanceRepository
+import com.ringgitwise.app.data.RecoveryFiles
 import com.ringgitwise.app.data.Transaction
-import com.ringgitwise.app.ui.theme.Info
-import com.ringgitwise.app.ui.theme.Warning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,6 +36,9 @@ fun ExportScreen(
     var allTime by remember { mutableStateOf(selectedMonth == "all") }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var canUndo by remember { mutableStateOf(repository.canUndoRestore()) }
+    var confirmUndo by remember { mutableStateOf(false) }
+    val damaged = remember { RecoveryFiles.damaged(context) }
 
     val scoped = remember(allTransactions, allTime, selectedMonth) {
         if (allTime || selectedMonth == "all") allTransactions else allTransactions.filter { it.date.startsWith(selectedMonth) }
@@ -50,7 +52,7 @@ fun ExportScreen(
         if (uri != null) scope.launch {
             busy = true
             val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(ExportManager.buildCsv(scoped).toByteArray()) } }.isSuccess
+                runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(ExportManager.buildCsv(scoped).toByteArray()) } }.isSuccess
             }
             busy = false
             toast(if (ok) "CSV saved" else "Couldn't save the CSV")
@@ -61,7 +63,7 @@ fun ExportScreen(
             busy = true
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use {
+                    context.contentResolver.openOutputStream(uri)!!.use {
                         ExportManager.writePdfReport(it, periodLabel, scoped, if (allTime) null else monthlyBudget)
                     }
                 }.isSuccess
@@ -74,7 +76,7 @@ fun ExportScreen(
         if (uri != null) scope.launch {
             busy = true
             val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(repository.exportBackupJson().toByteArray()) } }.isSuccess
+                runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(repository.exportBackupJson().toByteArray()) } }.isSuccess
             }
             busy = false
             toast(if (ok) "Backup saved" else "Couldn't save the backup")
@@ -93,7 +95,7 @@ fun ExportScreen(
         scope.launch {
             val file = withContext(Dispatchers.IO) {
                 runCatching {
-                    File(context.cacheDir, "ringgitwise-$fileTag.csv").apply { writeText(ExportManager.buildCsv(scoped)) }
+                    File(context.cacheDir, "shared").apply { mkdirs() }.resolve("ringgitwise-$fileTag.csv").apply { writeText(ExportManager.buildCsv(scoped)) }
                 }.getOrNull()
             } ?: return@launch toast("Couldn't prepare the file")
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -104,6 +106,23 @@ fun ExportScreen(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(send, "Share expenses"))
+        }
+    }
+
+    fun shareDamaged() {
+        scope.launch {
+            val uris = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                    damaged.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it.copyTo(File(dir, it.name), overwrite = true)) }
+                }.getOrNull()
+            } ?: return@launch toast("Couldn't prepare the file")
+            val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "application/json"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Share damaged data"))
         }
     }
 
@@ -134,32 +153,37 @@ fun ExportScreen(
             }
             Spacer(Modifier.height(Space.sm))
             Text(
-                "${scoped.size} transactions • ${formatRMExact(scoped.filter { it.type != "credit" }.sumOf { it.amount })} spent",
+                "${scoped.size} entries, ${formatRMExact(scoped.filter { it.countsAsSpend }.sumOf { it.amount })} spent",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-            ListRow(Icons.Default.PictureAsPdf, Warning, "PDF report", "Summary, category bars and full transaction list",
+            ListRow(Icons.Default.PictureAsPdf, MaterialTheme.colorScheme.primary, "PDF report", "Totals, categories and every entry",
                 onClick = { pdfLauncher.launch("ringgitwise-report-$fileTag.pdf") })
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.TableChart, MaterialTheme.colorScheme.primary, "Save as CSV", "Open in Excel or Google Sheets",
+            ListRow(Icons.Default.TableChart, MaterialTheme.colorScheme.primary, "CSV file", "For Excel or Google Sheets",
                 onClick = { csvLauncher.launch("ringgitwise-$fileTag.csv") })
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Share, Info, "Share CSV", "Send via WhatsApp, email or Drive", onClick = { shareCsv() })
+            ListRow(Icons.Default.Share, MaterialTheme.colorScheme.primary, "Share CSV", "Send via WhatsApp, email or Drive", onClick = { shareCsv() })
         }
 
-        SectionHeader("Backup & restore")
+        SectionHeader("Backup")
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
             ListRow(Icons.Default.CloudUpload, MaterialTheme.colorScheme.primary, "Save backup",
-                "Expenses, bills, goals and budget in one file",
+                "Entries, bills, goals, categories and budget",
                 onClick = { backupLauncher.launch("ringgitwise-backup-${System.currentTimeMillis() / 1000}.json") })
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListRow(Icons.Default.Restore, Warning, "Restore from backup", "Replaces the data on this phone",
+            ListRow(Icons.Default.Restore, MaterialTheme.colorScheme.primary, "Restore from backup", "Replaces the data on this phone",
                 onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
+            if (canUndo) {
+                ListRow(Icons.Default.Undo, MaterialTheme.colorScheme.primary, "Undo last restore", "Go back to the data you had before it",
+                    onClick = { confirmUndo = true })
+            }
+            if (damaged.isNotEmpty()) {
+                ListRow(Icons.Default.HealthAndSafety, adaptiveWarningColor(), "Share damaged data", "The original text of data that couldn't be read fully",
+                    onClick = ::shareDamaged)
+            }
         }
         Text(
-            "Tip: save a backup to Google Drive before switching phones.",
+            "The backup file is not encrypted, so keep it somewhere private. Your Gemini key is not included.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Space.xs)
@@ -167,19 +191,42 @@ fun ExportScreen(
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 
+    if (confirmUndo) {
+        AlertDialog(
+            onDismissRequest = { confirmUndo = false },
+            title = { Text("Undo the last restore?") },
+            text = { Text("Your data goes back to how it was before the restore. Anything you added since then is removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmUndo = false
+                    scope.launch {
+                        repository.undoRestore().onSuccess { toast("Restore undone") }.onFailure { toast("Couldn't undo the restore") }
+                        canUndo = repository.canUndoRestore()
+                    }
+                }) { Text("Undo restore") }
+            },
+            dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text("Cancel") } }
+        )
+    }
+
     if (pendingRestore != null) {
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
             icon = { Icon(Icons.Default.Restore, contentDescription = null) },
             title = { Text("Restore this backup?") },
-            text = { Text("All expenses, bills and goals currently on this phone will be replaced. This can't be undone.") },
+            text = { Text("It replaces the entries, bills, goals and categories on this phone. You can undo it from this screen.") },
             confirmButton = {
                 TextButton(onClick = {
                     val raw = pendingRestore!!
                     pendingRestore = null
-                    repository.importBackupJson(raw)
-                        .onSuccess { toast("Restored $it transactions") }
-                        .onFailure { toast(it.message ?: "Restore failed") }
+                    scope.launch {
+                        busy = true
+                        repository.importBackupJson(raw)
+                            .onSuccess { toast("Restored $it entries") }
+                            .onFailure { toast(it.message ?: "Couldn't restore that file") }
+                        canUndo = repository.canUndoRestore()
+                        busy = false
+                    }
                 }) { Text("Restore") }
             },
             dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
