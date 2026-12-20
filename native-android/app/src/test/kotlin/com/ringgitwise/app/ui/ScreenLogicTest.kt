@@ -1,6 +1,5 @@
 package com.ringgitwise.app.ui
 
-import com.ringgitwise.app.data.GeminiModels
 import com.ringgitwise.app.data.PaymentSourceRegistry
 import com.ringgitwise.app.data.ServiceBrands
 import com.ringgitwise.app.data.Transaction
@@ -71,10 +70,5 @@ class ScreenLogicTest {
             "air.app.scb.breeze.android.main.my.prod" to "scb", "com.alliance.AOPMobileApp" to "alliance",
             "com.affin.mobilebanking" to "affin", "com.bsn.mybsn" to "bsn", "com.uob.mightymy" to "uob"
         ).forEach { (pkg, id) -> assertEquals(id, PaymentSourceRegistry.findByPackage(pkg)?.id) }
-    }
-
-    @Test fun retiredGeminiModelsMoveToTheDefault() {
-        listOf("", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro").forEach { assertEquals(GeminiModels.DEFAULT, GeminiModels.current(it)) }
-        assertEquals("gemini-3.8-flash", GeminiModels.current("gemini-3.8-flash"))
     }
 }

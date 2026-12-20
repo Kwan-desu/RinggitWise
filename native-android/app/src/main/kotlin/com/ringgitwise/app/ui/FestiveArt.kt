@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.ui.theme.Season
+import com.ringgitwise.app.ui.theme.SeasonCalendar
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -404,27 +405,39 @@ private val BOWL = Path().apply {
 // Settings
 // -------------------------------------------------------------
 
-/** Picks a festive look, or the usual one. Each choice shows its own card. */
+/** Follows the calendar, shows nothing, or keeps one festival on. Each festival shows its own card. */
 @Composable
-fun SeasonSelector(selected: String, onSelect: (String) -> Unit) {
-    val current = Season.of(selected)
+fun SeasonSelector(setting: String, today: String, onSelect: (String) -> Unit) {
+    val picked = Season.of(setting)
+    val auto = setting == Season.AUTO
+    val plan = remember(today) { SeasonCalendar.plan(today) }
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        val offShape = RoundedCornerShape(16.dp)
-        Surface(
-            shape = offShape,
-            color = if (current == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(if (current == null) 1.5.dp else 1.dp, if (current == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth().clip(offShape).selectable(current == null, role = Role.RadioButton) { onSelect(Season.OFF) }
-        ) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = Space.md, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("No seasonal theme", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                if (current == null) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(IconSize.sm))
-            }
-        }
+        SeasonOption("Automatic", plan, auto) { onSelect(Season.AUTO) }
+        SeasonOption("No seasonal theme", null, !auto && picked == null) { onSelect(Season.OFF) }
+        Text("Or keep one on", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.xs))
         Season.entries.chunked(2).forEach { pair ->
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                pair.forEach { season -> SeasonTile(season, season == current, Modifier.weight(1f).fillMaxHeight()) { onSelect(season.key) } }
+                pair.forEach { season -> SeasonTile(season, season == picked, Modifier.weight(1f).fillMaxHeight()) { onSelect(season.key) } }
             }
+        }
+    }
+}
+
+@Composable
+private fun SeasonOption(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().clip(shape).selectable(selected, role = Role.RadioButton, onClick = onClick)
+    ) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = Space.md, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.labelLarge)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            }
+            if (selected) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(IconSize.sm))
         }
     }
 }

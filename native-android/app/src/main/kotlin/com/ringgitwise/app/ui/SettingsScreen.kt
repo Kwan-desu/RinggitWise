@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,7 @@ fun SettingsScreen(
     val savedPayTo by repository.userDuitNowInfo.collectAsState()
     val themeMode by repository.themeMode.collectAsState()
     val season by repository.seasonalTheme.collectAsState()
+    val today by repository.today.collectAsState()
     val hasWallpaper by repository.hasCustomBackground.collectAsState()
     val dim by repository.customBgDim.collectAsState()
     val cardAlpha by repository.cardAlpha.collectAsState()
@@ -73,7 +75,7 @@ fun SettingsScreen(
         SectionHeader("Appearance")
         ThemeModeSelector(themeMode, repository::setThemeMode)
         Text("Seasonal theme", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Space.sm))
-        SeasonSelector(season, repository::setSeasonalTheme)
+        SeasonSelector(season, today, repository::setSeasonalTheme)
         AppCard {
             Text("Wallpaper", style = MaterialTheme.typography.titleMedium)
             Row {
@@ -152,15 +154,16 @@ private fun GeminiCard(repository: FinanceRepository) {
     val savedModel by repository.geminiModel.collectAsState()
     var key by remember { mutableStateOf(savedKey) }
     var model by rememberSaveable { mutableStateOf(savedModel) }
+    var other by rememberSaveable { mutableStateOf(GeminiModels.CHOICES.none { it.id == savedModel }) }
     var visible by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Result<String>?>(null) }
 
     AppCard {
-        Text("Optional. Reads PDF statements and difficult photos.", style = MaterialTheme.typography.bodyMedium)
+        Text("Optional. Reads PDF statements and difficult photos, and answers questions about your spending.", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Text(
-            "Files and text you scan are sent to Google when a key is saved. If you type a question or a change, your 40 latest entries are sent too. Without a key, scanning stays on your phone.",
+            "Files and text you scan are sent to Google when a key is saved. If you ask a question or for a change, your monthly totals, who owes you and up to ${GeminiLedger.MAX_ENTRIES} latest entries are sent too. With a free key, Google may use what you send to improve its products. Without a key, scanning stays on your phone.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(Space.md))
@@ -180,12 +183,14 @@ private fun GeminiCard(repository: FinanceRepository) {
             TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) { Text("Get a key from Google") }
         } else {
             Spacer(Modifier.height(Space.md))
-            SettingField(model, { model = it; repository.setGeminiModel(it); result = null }, "Model", if (model.isBlank()) "Using ${GeminiModels.DEFAULT}" else null)
-            ChipRow(edge = 0.dp) {
-                GeminiModels.SUGGESTED.forEach { m ->
-                    FilterChip(selected = model == m, onClick = { model = m; repository.setGeminiModel(m); result = null }, label = { Text(m) }, shape = CircleShape)
+            Text("Model", style = MaterialTheme.typography.titleSmall)
+            GeminiModels.CHOICES.forEach { choice ->
+                ModelRow(choice.name, choice.about, !other && model == choice.id) {
+                    other = false; model = choice.id; repository.setGeminiModel(choice.id); result = null
                 }
             }
+            ModelRow("Another model", "Type its name from Google's list", other) { other = true }
+            if (other) SettingField(model, { model = it; repository.setGeminiModel(it); result = null }, "Model name", if (model.isBlank()) "Using ${GeminiModels.DEFAULT}" else null)
             Spacer(Modifier.height(Space.sm))
             OutlinedButton(
                 onClick = {
@@ -196,20 +201,28 @@ private fun GeminiCard(repository: FinanceRepository) {
                 enabled = !testing, shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
             ) { Text(if (testing) "Testing" else "Test key") }
             result?.let { r ->
-                val error = r.exceptionOrNull()?.message.orEmpty()
                 Text(
-                    when {
-                        r.isSuccess -> "It works"
-                        "API_KEY_INVALID" in error || "API key not valid" in error -> "Google didn't accept this key. Copy it again from aistudio.google.com."
-                        "HTTP 404" in error -> "This model isn't available. Choose another one above."
-                        "HTTP 429" in error -> "This key has reached its limit. Try again later."
-                        else -> "Test failed. ${error.take(160)}"
-                    },
+                    r.getOrElse { it.message ?: "The test didn't work. Try again." },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (r.isSuccess) adaptiveSuccessColor() else MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = Space.sm)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ModelRow(name: String, about: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).selectable(selected, role = Role.RadioButton, onClick = onSelect).padding(vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md)
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
