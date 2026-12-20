@@ -22,6 +22,7 @@ import com.ringgitwise.app.ui.LaunchAction
 import com.ringgitwise.app.ui.RinggitWiseApp
 import com.ringgitwise.app.ui.theme.AppThemeMode
 import com.ringgitwise.app.ui.theme.RinggitWiseTheme
+import com.ringgitwise.app.ui.theme.Season
 import com.ringgitwise.app.widget.BillReminderWorker
 
 class MainActivity : ComponentActivity() {
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by repository.themeMode.collectAsState()
+            val season by repository.seasonalTheme.collectAsState()
             val systemDark = isSystemInDarkTheme()
             val appTheme = when (themeMode) {
                 "light" -> AppThemeMode.LIGHT
@@ -64,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            RinggitWiseTheme(themeMode = appTheme) {
+            RinggitWiseTheme(themeMode = appTheme, season = Season.of(season)) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background

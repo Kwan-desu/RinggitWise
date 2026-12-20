@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
+import com.ringgitwise.app.ui.theme.LocalSeason
+import com.ringgitwise.app.ui.theme.Warning
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -50,6 +52,8 @@ import kotlinx.coroutines.launch
 fun budgetColor(fraction: Float): Color = when {
     fraction > 1f -> adaptiveDangerColor()
     fraction >= 0.75f -> adaptiveWarningColor()
+    // A festive accent can be red or gold, which would look like a warning
+    LocalSeason.current != null -> adaptiveSuccessColor()
     else -> MaterialTheme.colorScheme.primary
 }
 
@@ -324,22 +328,36 @@ private fun SpendingDeck(
 
 @Composable
 private fun MonthHero(month: String, today: String, spent: Double, count: Int, budget: Double, todaySpent: Double, onEditBudget: () -> Unit, modifier: Modifier, barFill: () -> Float) {
-    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    val season = LocalSeason.current
+    val ink = season?.heroInk ?: MaterialTheme.colorScheme.onPrimaryContainer
+    // The festive card is deep in colour even in light mode
+    val overColor = if (season != null) Color(0xFFFFB4AB) else adaptiveDangerColor()
     val fraction = if (budget > 0) (spent / budget).toFloat() else 0f
     val left = budget - spent
+    val barColor = when {
+        fraction < 0.75f -> ink
+        season == null -> budgetColor(fraction)
+        fraction > 1f -> overColor
+        else -> Warning
+    }
     // Solid even over a wallpaper, or the cards behind would show through
-    HeroCard(MaterialTheme.colorScheme.primaryContainer, ink, modifier) {
-        HeroTitle { Text(if (month == "all") "Spent in total" else "Spent in ${formatDisplayMonth(month)}", style = MaterialTheme.typography.titleSmall, color = ink) }
+    val backdrop = if (season != null) Modifier.festiveCard(season, rememberFestiveTime()) else Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+    HeroCard(backdrop, season?.heroAccent ?: ink, modifier) {
+        if (season != null) Text(
+            season.greeting, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = season.heroAccent,
+            modifier = Modifier.padding(end = FestiveArtWidth)
+        )
+        HeroTitle(if (season != null) Modifier.padding(end = FestiveArtWidth) else Modifier) { Text(if (month == "all") "Spent in total" else "Spent in ${formatDisplayMonth(month)}", style = MaterialTheme.typography.titleSmall, color = ink) }
         MoneyText(spent, MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold), color = ink)
         if (month == "all") {
             HeroLine { Text(payments(count), style = MaterialTheme.typography.titleSmall, color = ink) }
         } else {
-            HeroBar(fraction, if (fraction >= 0.75f) budgetColor(fraction) else ink, ink, barFill)
+            HeroBar(fraction, barColor, ink, barFill)
             HeroLine {
                 Text(
                     if (left >= 0) "${formatRMExact(left)} left of ${formatRMWhole(budget)}" else "${formatRMExact(-left)} over ${formatRMWhole(budget)}",
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (left < 0) adaptiveDangerColor() else ink,
+                    color = if (left < 0) overColor else ink,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onEditBudget) { Icon(Icons.Outlined.Tune, contentDescription = "Change monthly budget", tint = ink) }
@@ -364,7 +382,7 @@ private fun ServiceHero(service: ServiceSpend, month: String, today: String, tot
     val ink = service.brand.onColor
     val share = if (total > 0) (service.amount / total).toFloat() else 0f
     val percent = (share * 100).roundToInt()
-    HeroCard(service.brand.color, ink, modifier, onOpen) {
+    HeroCard(Modifier.background(service.brand.color), ink, modifier, onOpen) {
         HeroTitle {
             ServiceMark(service.brand, size = 28.dp)
             Text(service.brand.name, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -384,13 +402,13 @@ private fun ServiceHero(service: ServiceSpend, month: String, today: String, tot
 }
 
 @Composable
-private fun HeroCard(color: Color, ink: Color, modifier: Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun HeroCard(backdrop: Modifier, lines: Color, modifier: Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .clip(RoundedCornerShape(Radius.hero))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show payments", onClick = onClick) else Modifier)
-            .background(color)
-            .banknoteLines(ink.copy(alpha = 0.07f))
+            .then(backdrop)
+            .banknoteLines(lines.copy(alpha = 0.07f))
             .then(modifier)
             .padding(Space.xl),
         content = content
@@ -398,8 +416,8 @@ private fun HeroCard(color: Color, ink: Color, modifier: Modifier, onClick: (() 
 }
 
 @Composable
-private fun HeroTitle(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm), content = content)
+private fun HeroTitle(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm), content = content)
     Spacer(Modifier.height(Space.xs))
 }
 

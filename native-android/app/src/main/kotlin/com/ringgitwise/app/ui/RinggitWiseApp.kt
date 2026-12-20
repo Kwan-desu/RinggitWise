@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.ringgitwise.app.ui.theme.LocalSeason
 import com.ringgitwise.app.data.*
 import kotlinx.coroutines.launch
 
@@ -193,10 +194,12 @@ fun RinggitWiseApp(
             val scrim = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.Black else Color.White
             Box(Modifier.fillMaxSize().background(scrim.copy(alpha = wallpaperDim)))
         }
+        val season = LocalSeason.current
+        if (season != null && tab == Tab.HOME && screen == SubScreen.NONE) FestiveSky(season, Modifier.fillMaxSize())
         CompositionLocalProvider(LocalIsWallpaperActive provides (wallpaper != null), LocalCardAlpha provides cardAlpha) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
-                containerColor = if (wallpaper != null) Color.Transparent else MaterialTheme.colorScheme.background,
+                containerColor = if (wallpaper != null || season != null) Color.Transparent else MaterialTheme.colorScheme.background,
                 topBar = {
                     if (screen != SubScreen.NONE) {
                         SubScreenTopBar(screen.title, onBack = { screen = SubScreen.NONE })
