@@ -93,7 +93,7 @@ fun CategoriesScreen(
         transactions.groupingBy { it.category.trim().lowercase() }.eachCount()
     }
     val spendByCategory = remember(transactions) {
-        transactions.filter { it.type != "credit" && it.amount > 0 }
+        transactions.filter { it.countsAsSpend }
             .groupBy { it.category.trim().lowercase() }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
@@ -111,7 +111,7 @@ fun CategoriesScreen(
                         Column(Modifier.weight(1f)) {
                             Text("Expense categories", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                "${customCategories.size} custom • ${DEFAULT_CATEGORIES.size} built-in",
+                                "${customCategories.size} custom, ${DEFAULT_CATEGORIES.size} built-in",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -143,7 +143,7 @@ fun CategoriesScreen(
                             icon = Icons.Default.AddCircleOutline,
                             title = "No custom categories yet",
                             message = "Create your own categories like Pets, Gym, Gaming, or Laundry with custom icons and colours.",
-                            actionLabel = "Create custom category",
+                            actionLabel = "New category",
                             onAction = { creating = true }
                         )
                     }
@@ -187,7 +187,7 @@ fun CategoriesScreen(
                                     }
                                 }
                                 Text(
-                                    if (count > 0) "$count ${if (count == 1) "entry" else "entries"} • ${formatRMExact(spent)}"
+                                    if (count > 0) "$count ${if (count == 1) "entry" else "entries"}, ${formatRMExact(spent)}"
                                     else "Tap to edit icon or colour",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -220,7 +220,7 @@ fun CategoriesScreen(
                         Column(Modifier.weight(1f)) {
                             Text(defCat.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                if (count > 0) "$count ${if (count == 1) "entry" else "entries"} • ${formatRMExact(spent)}"
+                                if (count > 0) "$count ${if (count == 1) "entry" else "entries"}, ${formatRMExact(spent)}"
                                 else "Default category",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -248,6 +248,7 @@ fun CategoriesScreen(
     if (creating || editing != null) {
         val currentEditing = editing
         CustomCategorySheet(
+            existing = customCategories,
             initial = currentEditing,
             onDismiss = { creating = false; editing = null },
             onSave = { updated ->
@@ -257,8 +258,7 @@ fun CategoriesScreen(
             },
             onDelete = if (currentEditing != null) {
                 {
-                    onDelete(currentEditing.id)
-                    creating = false
+                    deletingTarget = currentEditing
                     editing = null
                 }
             } else null
@@ -270,7 +270,7 @@ fun CategoriesScreen(
         AlertDialog(
             onDismissRequest = { deletingTarget = null },
             title = { Text("Delete \"${target.name}\"?") },
-            text = { Text("Existing expenses tagged with \"${target.name}\" will keep their category label, and \"${target.name}\" will be removed from your custom picker.") },
+            text = { Text("Entries in this category keep its name, but you can no longer choose it for new ones.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -290,6 +290,7 @@ fun CategoriesScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CustomCategorySheet(
+    existing: List<CustomCategory>,
     initial: CustomCategory? = null,
     onDismiss: () -> Unit,
     onSave: (CustomCategory) -> Unit,
@@ -302,7 +303,8 @@ fun CustomCategorySheet(
 
     val cleanName = name.trim()
     val isBuiltInDuplicate = DEFAULT_CATEGORIES.any { it.name.equals(cleanName, ignoreCase = true) }
-    val nameError = cleanName.isEmpty() || isBuiltInDuplicate
+    val isCustomDuplicate = existing.any { it.id != initial?.id && it.name.equals(cleanName, ignoreCase = true) }
+    val nameError = cleanName.isEmpty() || isBuiltInDuplicate || isCustomDuplicate
     val previewColor = parseHex(colorHex)
     val previewIcon = categoryIconByKey(iconKey)
 
@@ -324,7 +326,7 @@ fun CustomCategorySheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    if (initial == null) "New custom category" else "Edit category",
+                    if (initial == null) "New category" else "Edit category",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -399,8 +401,8 @@ fun CustomCategorySheet(
                 supportingText = if (triedSave && nameError) {
                     {
                         Text(
-                            if (cleanName.isEmpty()) "Please enter a category name"
-                            else "\"$cleanName\" is already a built-in category"
+                            if (cleanName.isEmpty()) "Enter a name"
+                            else "You already have a category called $cleanName"
                         )
                     }
                 } else null,

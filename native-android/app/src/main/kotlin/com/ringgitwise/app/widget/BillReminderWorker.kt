@@ -42,7 +42,6 @@ class BillReminderWorker(context: Context, params: WorkerParameters) : Coroutine
         if (!prefs.getBoolean("bill_reminders_enabled", true)) return Result.success()
 
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
-        if (prefs.getString("last_bill_reminder_day", "") == todayKey) return Result.success()
 
         val cal = Calendar.getInstance()
         val due = WidgetBridge.loadBills(ctx)
@@ -51,7 +50,10 @@ class BillReminderWorker(context: Context, params: WorkerParameters) : Coroutine
             .filter { (bill, days) -> days <= bill.remindDaysBefore && !bill.isPaidThisPeriod(cal) }
             .sortedBy { it.second }
 
-        if (due.isEmpty()) return Result.success()
+        // Remembers which bills were announced today, so one added later still gets its reminder
+        val announced = prefs.getString("last_bill_reminder_day", "").orEmpty()
+        val already = if (announced.startsWith(todayKey)) announced.split("|").drop(1).toSet() else emptySet()
+        if (due.all { it.first.id in already }) return Result.success()
         if (!canNotify(ctx)) return Result.success()
 
         ensureChannel(ctx)
@@ -82,7 +84,7 @@ class BillReminderWorker(context: Context, params: WorkerParameters) : Coroutine
 
         try {
             NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, notification)
-            prefs.edit().putString("last_bill_reminder_day", todayKey).apply()
+            prefs.edit().putString("last_bill_reminder_day", (listOf(todayKey) + due.map { it.first.id }).joinToString("|")).apply()
         } catch (_: SecurityException) {}
 
         return Result.success()

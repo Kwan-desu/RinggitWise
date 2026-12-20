@@ -4,7 +4,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +25,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import com.ringgitwise.app.data.ServiceBrand
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -43,10 +69,10 @@ object Space {
 }
 
 object Radius {
-    val chip = 10.dp
-    val button = 12.dp
-    val card = 16.dp
-    val hero = 20.dp
+    val chip = 12.dp
+    val button = 16.dp
+    val card = 22.dp
+    val hero = 28.dp
 }
 
 object IconSize {
@@ -79,9 +105,9 @@ fun goalIcon(key: String): ImageVector = when (key) {
 // Surfaces
 // -------------------------------------------------------------
 
+/** Cards separate by tone alone. An outline is only needed over a wallpaper. */
 @Composable
-fun appCardBorder(): BorderStroke =
-    glassCardBorder() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+fun appCardBorder(): BorderStroke? = glassCardBorder()
 
 /** Standard rounded card used across the redesigned screens. */
 @Composable
@@ -124,7 +150,7 @@ fun IconBadge(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(size * 0.3f))
             .background(
                 if (isNeutral) MaterialTheme.colorScheme.surfaceContainerHighest
                 else tint.copy(alpha = 0.14f)
@@ -253,6 +279,179 @@ fun EmptyState(
                 Text(actionLabel)
             }
         }
+    }
+}
+
+private val MANY_SPACES = Regex("\\s+")
+
+/** One tidy line from scanned or imported text. */
+fun String.tidy(): String = replace(MANY_SPACES, " ").trim()
+
+/**
+ * An amount set the way it is printed on a price tag: small RM and sen, large ringgit.
+ * Read aloud as one amount.
+ */
+@Composable
+fun MoneyText(
+    amount: Double,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    sign: String = ""
+) {
+    val text = String.format(Locale.US, "%,.2f", amount)
+    val small = SpanStyle(fontSize = style.fontSize * 0.52f, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+    Text(
+        text = buildAnnotatedString {
+            if (sign.isNotEmpty()) append(sign)
+            withStyle(small) { append("RM ") }
+            append(text.substringBefore('.'))
+            withStyle(small) { append("." + text.substringAfter('.')) }
+        },
+        style = style,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier.semantics { contentDescription = "$sign RM $text".trim() }
+    )
+}
+
+/** The bank or eWallet behind a payment: its logo, or a coloured tile with a short name. */
+@Composable
+fun ServiceMark(
+    brand: ServiceBrand,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    container: Color = brand.color,
+    content: Color = brand.onColor
+) {
+    if (brand.logo != 0) {
+        val shape = RoundedCornerShape(size * 0.26f)
+        Image(
+            painterResource(brand.logo),
+            contentDescription = brand.name,
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                // White logos still need an edge on a white card
+                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        )
+        return
+    }
+    val base = when {
+        brand.mark.length <= 2 -> 0.36f
+        brand.mark.length == 3 -> 0.31f
+        brand.mark.length == 4 -> 0.26f
+        else -> 0.23f
+    }
+    val fontSize = with(LocalDensity.current) { (size * base).toSp() }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(container)
+            .semantics(mergeDescendants = true) { contentDescription = brand.name },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            brand.mark,
+            color = content,
+            fontSize = fontSize,
+            lineHeight = fontSize,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-0.3).sp,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.clearAndSetSemantics {}
+        )
+    }
+}
+
+/** Fine interlaced waves, like the security printing on a banknote. */
+fun Modifier.banknoteLines(color: Color): Modifier = drawWithCache {
+    val lines = 9
+    val paths = List(lines) { i ->
+        Path().apply {
+            val mid = size.height * 0.5f
+            val amp = size.height * (0.10f + 0.045f * i)
+            val phase = i * 0.35f
+            var x = 0f
+            moveTo(0f, mid + amp * sin(phase))
+            while (x <= size.width) {
+                val t = x / size.width
+                lineTo(x, mid + amp * sin(t * 7.5f + phase) * cos(t * 2.2f + i * 0.12f))
+                x += 6f
+            }
+        }
+    }
+    val stroke = Stroke(width = 1.dp.toPx())
+    onDrawBehind { clipRect { paths.forEach { drawPath(it, color, style = stroke) } } }
+}
+
+/**
+ * Paper for receipts. [notchTop] and [notchBottom] bite half-circles out of the corners where two
+ * pieces meet, and [torn] gives the bottom the zigzag edge of a receipt cut from its roll.
+ */
+class PaperShape(
+    private val corner: Dp = 0.dp,
+    private val notchTop: Boolean = false,
+    private val notchBottom: Boolean = false,
+    private val torn: Boolean = false
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = with(density) { corner.toPx() }
+        val n = with(density) { 9.dp.toPx() }
+        val tooth = with(density) { 7.dp.toPx() }
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            if (notchTop) {
+                moveTo(n, 0f); lineTo(w - n, 0f)
+                arcTo(Rect(w - n, -n, w + n, n), 180f, -90f, false)
+            } else {
+                moveTo(r, 0f); lineTo(w - r, 0f)
+                if (r > 0) arcTo(Rect(w - 2 * r, 0f, w, 2 * r), -90f, 90f, false)
+            }
+            when {
+                torn -> {
+                    lineTo(w, h - tooth)
+                    val count = (w / (tooth * 2)).toInt().coerceAtLeast(1)
+                    val step = w / count
+                    for (i in 0 until count) {
+                        val right = w - i * step
+                        lineTo(right - step / 2, h)
+                        lineTo(right - step, h - tooth)
+                    }
+                }
+                notchBottom -> {
+                    lineTo(w, h - n)
+                    arcTo(Rect(w - n, h - n, w + n, h + n), -90f, -90f, false)
+                    lineTo(n, h)
+                    arcTo(Rect(-n, h - n, n, h + n), 0f, -90f, false)
+                }
+                else -> { lineTo(w, h); lineTo(0f, h) }
+            }
+            if (notchTop) {
+                lineTo(0f, n)
+                arcTo(Rect(-n, -n, n, n), 90f, -90f, false)
+            } else {
+                lineTo(0f, r)
+                if (r > 0) arcTo(Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+            }
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/** Dashes marking where a receipt is torn. */
+@Composable
+fun TearLine(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        drawLine(
+            color, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.5.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+        )
     }
 }
 

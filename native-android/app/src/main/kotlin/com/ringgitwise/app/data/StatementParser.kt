@@ -2,20 +2,24 @@ package com.ringgitwise.app.data
 
 import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.regex.Pattern
 
 object StatementParser {
 
     fun autoCategorize(title: String, rawLine: String): String {
         val lower = "$title $rawLine".lowercase(Locale.ROOT)
 
-        // 1. Parking & Tolls
-        if (lower.contains(Regex("""\b(parking|parkir|valet|autopay|toll|plazatoll|rfid|smarttag)\b|touch\s*['’]?n\s*go|tng\s*parking|plus\s*toll|mbpj"""))) {
+        // 0. Tolong Beli is something the user typed on purpose, so it beats merchant guesses
+        if (lower.contains(Regex("""\b(tolong\s*beli|help\s*buy|bought\s*for)\b"""))) {
+            return "Tolong Beli (Help Buy)"
+        }
+
+        // 1. Parking & Tolls. "Touch 'n Go" alone is a payment method, not a toll
+        if (lower.contains(Regex("""\b(parking|parkir|valet|toll|plazatoll|rfid|smarttag|mbpj)\b|plus\s*toll"""))) {
             return "Parking & Tolls"
         }
 
         // 2. Main Meals & Dining
-        if (lower.contains(Regex("""\b(rice|katsu|curry|chicken|mee|nasi|kandar|roti|burger|lunch|dinner|breakfast|food|dining|makan|restaurant|bistro|cafeteria|ayam|daging|ikan|soup|noodle|pasta|spaghetti|pizza|mcdonald|mcd|kfc|subway|marrybrown|texas|domino)\b"""))) {
+        if (lower.contains(Regex("""\b(rice|katsu|curry|chicken|mee|nasi|kandar|roti|burger|lunch|dinner|breakfast|food|foodpanda|grabfood|dining|makan|mamak|restaurant|restoran|bistro|cafeteria|ayam|daging|ikan|soup|noodle|pasta|spaghetti|pizza|mcdonald'?s?|mcd|kfc|subway|marrybrown|texas|domino'?s?)\b"""))) {
             return "Mamak & Dining"
         }
 
@@ -30,17 +34,17 @@ object StatementParser {
         }
 
         // 5. Fuel & Transport
-        if (lower.contains(Regex("""\b(petronas|shell|petron|caltex|fuel|petrol|diesel|rapid|mrt|lrt|bus|bas|ktm|monorail)\b|grab\s*ride"""))) {
+        if (lower.contains(Regex("""\b(petronas|shell|petron|caltex|fuel|petrol|diesel|rapid|mrt|lrt|bus|bas|ktm|monorail|setel|grab)\b"""))) {
             return "Fuel & Transport"
         }
 
         // 6. Groceries & Supermarkets
-        if (lower.contains(Regex("""\b(grocer|groceries|speedmart|lotus|jaya|village|supermarket|pasar|mydin|econsave)\b|family\s*mart|7-eleven|cu\s*mart"""))) {
+        if (lower.contains(Regex("""\b(grocer|grocery|groceries|speedmart|lotus'?s?|jaya\s*grocer|village\s*grocer|supermarket|pasar|mydin|econsave)\b|family\s*mart|7-eleven|cu\s*mart"""))) {
             return "Groceries"
         }
 
         // 7. Shopping & Retail
-        if (lower.contains(Regex("""\b(shopee|lazada|tiktok|uniqlo|padini|h&m|zara|boutique)\b|mr\s*diy"""))) {
+        if (lower.contains(Regex("""\b(shopee|lazada|tiktok|uniqlo|padini|h&m|zara|boutique|netflix|spotify|harvey\s*norman)\b|mr\.?\s*d\.?i\.?y"""))) {
             return "Shopping & Online"
         }
 
@@ -55,53 +59,91 @@ object StatementParser {
         }
 
         // 10. Top Up
-        if (lower.contains(Regex("""\b(top\s*up|reload|deposit|credit)\b""")) && !lower.contains(Regex("""\b(payment|bayaran)\b"""))) {
+        if (lower.contains(Regex("""\b(top\s*up|reload|deposit)\b"""))) {
             return "Top Up (Credit)"
         }
 
-        // 11. Tolong Beli (Help Buy / Claims)
-        if (lower.contains(Regex("""\b(tolong|help\s*buy|bought\s*for|claim|split|iou)\b"""))) {
+        // 11. Looser claim words
+        if (lower.contains(Regex("""\b(claim|split|iou)\b"""))) {
             return "Tolong Beli (Help Buy)"
         }
 
-        return "Mamak & Dining"
+        return CATEGORY_OTHER
     }
 
-    fun normalizeDate(rawDate: String): String {
-        val trimmed = rawDate.trim()
-        if (trimmed.matches(Regex("""^\d{4}-\d{2}-\d{2}$"""))) {
-            return trimmed
+    /** ISO date for a statement or receipt date, or today when it cannot be a real date. */
+    fun normalizeDate(rawDate: String): String = parseDate(rawDate.trim())
+        ?: SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(java.util.Date())
+
+    private fun parseDate(text: String): String? {
+        Regex("""^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$""").find(text)?.let { m ->
+            val (y, mo, d) = m.destructured
+            return iso(y.toInt(), mo.toInt(), d.toInt())
         }
-
-        // DD/MM/YYYY or DD-MM-YYYY
-        if (trimmed.matches(Regex("""^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$"""))) {
-            val parts = trimmed.split(Regex("""[/-]"""))
-            if (parts.size == 3) {
-                if (parts[0].length == 4) {
-                    return String.format("%s-%02d-%02d", parts[0], parts[1].toInt(), parts[2].toInt())
-                } else {
-                    val y = if (parts[2].length == 2) "20" + parts[2] else parts[2]
-                    return String.format("%s-%02d-%02d", y, parts[1].toInt(), parts[0].toInt())
-                }
-            }
+        Regex("""^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$""").find(text)?.let { m ->
+            val (d, mo, y) = m.destructured
+            val year = if (y.length == 2) 2000 + y.toInt() else y.toInt()
+            // Malaysian dates are day-first. Only swap when that cannot be a real date
+            return iso(year, mo.toInt(), d.toInt()) ?: iso(year, d.toInt(), mo.toInt())
         }
+        Regex("""^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{2,4})$""").find(text)?.let { m ->
+            val (d, mon, y) = m.destructured
+            val month = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+                .indexOf(mon.lowercase(Locale.ROOT)) + 1
+            return iso(if (y.length == 2) 2000 + y.toInt() else y.toInt(), month, d.toInt())
+        }
+        return null
+    }
 
-        // DD Mon YYYY e.g. 20 Oct 2026
-        try {
-            val parser = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
-            val date = parser.parse(trimmed)
-            if (date != null) {
-                val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH)
-                return formatter.format(date)
-            }
-        } catch (_: Exception) {}
+    private fun iso(y: Int, m: Int, d: Int): String? {
+        if (y !in 2000..2100 || m !in 1..12 || d < 1) return null
+        val cal = java.util.GregorianCalendar(y, m - 1, 1)
+        if (d > cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)) return null
+        return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+    }
 
-        return SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(java.util.Date())
+    private val failedRegex = Regex("""\b(failed|unsuccessful|declined|rejected|cancell?ed|gagal|tidak\s+berjaya)\b""", RegexOption.IGNORE_CASE)
+
+    private class Money(val range: IntRange, val value: Double, val sign: Char?, val hasSen: Boolean, val hasPrefix: Boolean)
+
+    private val moneyRegex = Regex(
+        """(?<![\w.,/:-])([+-])?\s?((?:RM|MYR)\s*)?([+-])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?:\s?(DR|CR)\b|([+-])(?=\s|\||$))?(?![\w.,:/-]*\d)(?![A-Za-z])""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun findMoney(text: String): List<Money> = moneyRegex.findAll(text).mapNotNull { m ->
+        val g = m.groupValues
+        val value = (g[4].replace(",", "") + g[5]).toDoubleOrNull() ?: return@mapNotNull null
+        val sign = when {
+            g[6].equals("CR", true) || g[7] == "+" || g[1] == "+" || g[3] == "+" -> '+'
+            g[6].equals("DR", true) || g[7] == "-" || g[1] == "-" || g[3] == "-" -> '-'
+            else -> null
+        }
+        Money(m.range, value, sign, g[5].isNotEmpty(), g[2].isNotEmpty())
+    }.toList()
+
+    /**
+     * Finds the transaction amount on a statement row. Amounts with sen win over bare numbers,
+     * which are usually order ids, and the last column of a row is its running balance.
+     */
+    private fun pickAmount(text: String): Pair<Money, Boolean>? {
+        val all = findMoney(text)
+        val usable = all.filter { it.hasSen }.ifEmpty { all.filter { it.hasPrefix } }
+            .ifEmpty { all.takeLast(1).filter { text.substring(it.range.last + 1).isBlank() } }
+        if (usable.isEmpty()) return null
+        var start = usable.lastIndex
+        while (start > 0 && text.substring(usable[start - 1].range.last + 1, usable[start].range.first).all { it.isWhitespace() || it == '|' }) start--
+        val columns = usable.subList(start, usable.size)
+        // "0.00 | 50.00 | 200.00" is debit, credit, balance
+        val creditColumn = columns.size >= 3 && columns[0].value == 0.0
+        val chosen = columns.firstOrNull { it.value > 0 } ?: return null
+        return chosen to creditColumn
     }
 
     fun parseLine(line: String): Transaction? {
         val cleanLine = line.trim()
         if (cleanLine.length < 5) return null
+        if (failedRegex.containsMatchIn(cleanLine)) return null
 
         // 1. Date at start (direct or indexed like "18 2026-10-16")
         val dateRegex = Regex("""^(?:#?\s*\d+[\s|]+)?(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}|\d{4}-\d{2}-\d{2})\b""")
@@ -121,20 +163,20 @@ object StatementParser {
             if (rest.startsWith("|")) rest = rest.substring(1).trim()
         }
 
-        // 3. Amount and trailing balance
-        val amountRegex = Regex("""([+-]?(?:RM|MYR)?\s*[0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)\s*(?:(?:RM|MYR)?\s*[0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)?$""", RegexOption.IGNORE_CASE)
-        val amtMatch = amountRegex.find(rest) ?: return null
+        // 3. Amount, its sign, and any trailing balance
+        val (money, inCreditColumn) = pickAmount(rest) ?: return null
+        val parsedAmt = money.value
 
-        val rawAmtStr = amtMatch.groupValues[1].replace(Regex("""RM|MYR|\s""", RegexOption.IGNORE_CASE), "")
-        val parsedAmt = kotlin.math.abs(rawAmtStr.toDoubleOrNull() ?: return null)
-        if (parsedAmt <= 0) return null
-
-        val isCredit = rawAmtStr.startsWith("+") ||
-                (cleanLine.contains(Regex("""\b(reload|top\s*up|received|cash\s*in|deposit)\b""", RegexOption.IGNORE_CASE)) &&
-                        !cleanLine.contains(Regex("""\b(payment|bayaran)\b""", RegexOption.IGNORE_CASE)))
+        val type = when {
+            cleanLine.contains(Regex("""\b(reload|top\s*up)\b""", RegexOption.IGNORE_CASE)) -> "transfer"
+            money.sign == '+' || inCreditColumn -> "credit"
+            money.sign == '-' -> "debit"
+            cleanLine.contains(Regex("""\b(received|refund|reversal|cashback|cash\s*in|deposit|salary|gaji)\b""", RegexOption.IGNORE_CASE)) -> "credit"
+            else -> "debit"
+        }
 
         // 4. Title / Description
-        var rawTitle = rest.substring(0, amtMatch.range.first).trim()
+        var rawTitle = rest.substring(0, money.range.first).trim()
         rawTitle = rawTitle
             .replace(Regex("""[|#]"""), " ")
             .replace(Regex("""\b(Successful|Success|Completed|Failed|Berjaya|Pending)\b""", RegexOption.IGNORE_CASE), "")
@@ -167,7 +209,7 @@ object StatementParser {
             time = time,
             title = rawTitle,
             amount = parsedAmt,
-            type = if (isCredit) "credit" else "debit",
+            type = type,
             category = category,
             method = method,
             note = if (time.isNotEmpty()) "Time: $time" else ""
@@ -205,33 +247,48 @@ object StatementParser {
         return emptyList()
     }
 
+    /** Method used when the text doesn't say how it was paid. */
+    const val UNKNOWN_METHOD = "Receipt Scan"
+
+    private val trailingAmount = Regex("""[\s:\-]*(?:\b(?:RM|MYR)\s*[\d,]+(?:\.\d{1,2})?|\s[\d,]+\.\d{2})\s*$""", RegexOption.IGNORE_CASE)
+
+    private const val SEN = """(\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,6}\.\d{2})(?!\d)"""
+    private val strongTotal = Regex("""\b(grand\s*total|total\s*(?:amount|paid|due|payable|incl\w*)|nett?\s*total|amount\s*(?:paid|due)|jumlah\s*(?:besar|bayaran|perlu))\b""", RegexOption.IGNORE_CASE)
+    private val weakTotal = Regex("""\b(total|jumlah|amount|bayaran|nilai)\b""", RegexOption.IGNORE_CASE)
+    private val notTotal = Regex("""sub\s*-?\s*total|\b(discount|diskaun|rounding|change|baki|tender(?:ed)?|saving|saved|sst|gst|tax|qty|items?)\b""", RegexOption.IGNORE_CASE)
+
+    /** The amount actually charged: a grand total, else the last plain total, else an RM amount. */
+    private fun findReceiptTotal(lines: List<String>): Double? {
+        val sen = Regex(SEN)
+        fun valueOf(text: String) = sen.findAll(text).lastOrNull()?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.takeIf { it > 0 }
+        fun labelled(label: Regex): Double? = lines.indices.mapNotNull { i ->
+            val line = lines[i]
+            if (!label.containsMatchIn(line)) return@mapNotNull null
+            if (label === weakTotal && notTotal.containsMatchIn(line)) return@mapNotNull null
+            // OCR often puts the value on the line below its label
+            valueOf(line) ?: lines.getOrNull(i + 1)
+                ?.takeIf { it.matches(Regex("""(?:RM|MYR)?\s*[\d,]+\.\d{2}""", RegexOption.IGNORE_CASE)) }
+                ?.let(::valueOf)
+        }.lastOrNull()
+
+        labelled(strongTotal)?.let { return it }
+        labelled(weakTotal)?.let { return it }
+        val plain = lines.filterNot { notTotal.containsMatchIn(it) }
+        return plain.firstNotNullOfOrNull { l -> if (Regex("""\b(?:RM|MYR)""", RegexOption.IGNORE_CASE).containsMatchIn(l)) valueOf(l) else null }
+            ?: plain.firstNotNullOfOrNull(::valueOf)
+            // A typed note such as "Mamak lunch RM 14"
+            ?: lines.firstNotNullOfOrNull {
+                Regex("""\b(?:RM|MYR)\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d)?)(?![\d,])""", RegexOption.IGNORE_CASE).find(it)
+                    ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.takeIf { v -> v > 0 }
+            }
+    }
+
     fun parseSingleReceipt(rawText: String): Transaction? {
         val lines = rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (lines.isEmpty()) return null
+        if (lines.isEmpty() || failedRegex.containsMatchIn(rawText)) return null
 
         // 1. Amount Extraction
-        val amountRegexes = listOf(
-            Regex("""(?:Total|Jumlah|Grand\s*Total|Amount|Bayaran|Nilai)\s*[:=]?\s*(?:RM|MYR)?\s*([0-9]{1,4}(?:,[0-9]{3})*\.[0-9]{2})""", RegexOption.IGNORE_CASE),
-            Regex("""(?:RM|MYR)\s*([0-9]{1,4}(?:,[0-9]{3})*\.[0-9]{2})""", RegexOption.IGNORE_CASE),
-            Regex("""([0-9]{1,4}\.[0-9]{2})\s*(?:RM|MYR)""", RegexOption.IGNORE_CASE),
-            Regex("""\b([0-9]{1,4}\.[0-9]{2})\b""")
-        )
-
-        var amount: Double? = null
-        for (regex in amountRegexes) {
-            for (line in lines) {
-                val match = regex.find(line)
-                if (match != null) {
-                    val rawVal = match.groupValues[1].replace(",", "")
-                    val parsed = rawVal.toDoubleOrNull()
-                    if (parsed != null && parsed > 0) {
-                        amount = parsed
-                        break
-                    }
-                }
-            }
-            if (amount != null) break
-        }
+        val amount = findReceiptTotal(lines)
 
         if (amount == null || amount <= 0) return null
 
@@ -260,7 +317,10 @@ object StatementParser {
 
         // 4. Merchant / Recipient Extraction
         var merchant = ""
-        val recipientMatch = Regex("""(?:To|Recipient|Penerima|Merchant|Paid\s*to)\s*[:]?\s*(.+)""", RegexOption.IGNORE_CASE).find(rawText)
+        val recipientMatch = Regex(
+            """^\s*(?:to|recipient(?:'s)?(?: name)?|penerima|merchant(?: name)?|paid\s*to|kepada)\b[ \t]*[:\-]?[ \t]*(\S.*)$""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
+        ).find(rawText)
         if (recipientMatch != null) {
             merchant = recipientMatch.groupValues[1].trim()
         }
@@ -270,7 +330,8 @@ object StatementParser {
             for (line in lines.take(6)) {
                 val lower = line.lowercase(Locale.ROOT)
                 if (line.length in 3..40 && !ignoreKeywords.any { lower.contains(it) } && !line.matches(Regex("""^[\d\s:./-]+$"""))) {
-                    merchant = line
+                    // "Mamak lunch RM 14.50" is called "Mamak lunch"
+                    merchant = line.replace(trailingAmount, "").trim().ifEmpty { line }
                     break
                 }
             }
@@ -287,7 +348,7 @@ object StatementParser {
             rawText.contains("maybank", true) || rawText.contains("mae", true) -> "MAE by Maybank"
             rawText.contains("grab", true) -> "GrabPay"
             rawText.contains("card", true) || rawText.contains("visa", true) || rawText.contains("mastercard", true) -> "Card Payment"
-            else -> "Receipt Scan"
+            else -> UNKNOWN_METHOD
         }
 
         return Transaction(

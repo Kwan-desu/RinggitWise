@@ -2,544 +2,240 @@ package com.ringgitwise.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.ringgitwise.app.data.NotificationTransactionParser
-import com.ringgitwise.app.data.PaymentSource
-import com.ringgitwise.app.data.PaymentSourceGroup
-import com.ringgitwise.app.data.PaymentSourceRegistry
-import com.ringgitwise.app.data.PendingCapturedTx
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.ringgitwise.app.data.*
 import com.ringgitwise.app.notification.AutoCaptureStore
-import com.ringgitwise.app.ui.theme.Info
-import com.ringgitwise.app.ui.theme.Warning
 
 @Composable
 fun AutoCaptureScreen(
-    enabled: Boolean,
-    instantMode: Boolean,
-    disabledSources: Set<String>,
-    pendingCaptures: List<PendingCapturedTx>,
-    onSetEnabled: (Boolean) -> Unit,
-    onSetInstantMode: (Boolean) -> Unit,
-    onSetSourceEnabled: (String, Boolean) -> Unit,
-    onSetAllSourcesEnabled: (Boolean) -> Unit,
-    onApprovePending: (String, Boolean) -> Unit,
-    onApproveAllPending: () -> Unit,
-    onDismissPending: (String) -> Unit,
-    onTestCapture: (PaymentSource, String, String, Boolean) -> PendingCapturedTx?
+    repository: FinanceRepository,
+    canNotify: Boolean,
+    onRequestNotifications: () -> Unit,
+    onMessage: (message: String, action: String, onAction: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val enabled by repository.autoCaptureEnabled.collectAsState()
+    val instant by repository.autoCaptureInstant.collectAsState()
+    val disabled by repository.disabledAutoCaptureSources.collectAsState()
+    val pending by repository.pendingCapturedTxs.collectAsState()
+    val customCategories by repository.customCategories.collectAsState()
     var hasAccess by remember { mutableStateOf(AutoCaptureStore.isNotificationAccessGranted(context)) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasAccess = AutoCaptureStore.isNotificationAccessGranted(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleResumeEffect(Unit) {
+        hasAccess = AutoCaptureStore.isNotificationAccessGranted(context)
+        onPauseOrDispose {}
     }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDismissAll by rememberSaveable { mutableStateOf(false) }
 
-    var searchQuery by remember { mutableStateOf("") }
-    var testSourceId by remember { mutableStateOf("samsung_pay") }
-    var testTitle by remember { mutableStateOf("ZUS COFFEE") }
-    var testBody by remember { mutableStateOf("RM 13.90 • Visa •••• 4812") }
-    var testLoggedNotice by remember { mutableStateOf<String?>(null) }
-
-    val selectedTestSource = remember(testSourceId) {
-        PaymentSourceRegistry.sources.firstOrNull { it.id == testSourceId } ?: PaymentSourceRegistry.sources.first()
-    }
-    val previewResult = remember(selectedTestSource, testTitle, testBody) {
-        NotificationTransactionParser.parseWithSource(
-            source = selectedTestSource,
-            title = testTitle,
-            text = testBody
-        )
-    }
-
-    val statusText = when {
-        enabled && hasAccess -> "Active"
-        !hasAccess -> "Access Needed"
-        else -> "Off"
-    }
-    val statusColor = when {
-        enabled && hasAccess -> MaterialTheme.colorScheme.primary
-        !hasAccess -> Warning
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    fun add(item: PendingCapturedTx, tx: Transaction) {
+        repository.dismissPendingCapture(item.id)
+        repository.addTransaction(tx)
+        onMessage("Added ${tx.title}", "Undo") { repository.deleteTransaction(tx.id) }
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Space.lg, vertical = Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.lg)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(top = Space.sm, bottom = Space.xxl).navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        // 1. Status & Setup Card
-        AppCard(container = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.md)
-            ) {
-                IconBadge(Icons.Default.NotificationsActive, Info)
-                Column(Modifier.weight(1f)) {
-                    Text("Auto-Capture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Detects Malaysian banks, eWallets & Samsung Pay locally",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                StatusPill(statusText, statusColor)
-            }
-
-            Spacer(Modifier.height(Space.md))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(Space.sm))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Enable auto-capture", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "100% on-device regex parser • 3-min duplicate guard",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onSetEnabled
-                )
-            }
-
-            Spacer(Modifier.height(Space.md))
-
-            Button(
-                onClick = {
-                    val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
+        AppCard {
+            ToggleRow(
+                "Read payment notifications", enabled, {
+                    repository.setAutoCaptureEnabled(it)
+                    if (it) onRequestNotifications()
                 },
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Outlined.Notifications, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                Spacer(Modifier.width(Space.sm))
-                Text(if (hasAccess) "Manage Notification Access" else "Open Notification Access")
-            }
-
-            if (!hasAccess) {
+                subtitle = "Notifications are read on your phone and never sent anywhere"
+            )
+            if (enabled && !hasAccess) {
                 Spacer(Modifier.height(Space.md))
-                Surface(
-                    shape = RoundedCornerShape(Radius.chip),
-                    color = Warning.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, Warning.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(Space.md),
-                        verticalArrangement = Arrangement.spacedBy(Space.sm)
-                    ) {
-                        Text(
-                            "Android 13+ Sideloaded APK Tip",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            "If Android blocks the Notification Access toggle as a Restricted Setting: tap Open App Info → ⋮ (top right) → Allow restricted settings → come back and enable Notification Access.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = Uri.fromParts("package", context.packageName, null)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(appInfo)
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                            Spacer(Modifier.width(Space.xs))
-                            Text("Open App Info")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Capture Mode Card
-        SectionHeader("Capture Mode")
-        AppCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm)
-            ) {
-                CaptureModeTile(
-                    title = "Instant Auto-Log",
-                    subtitle = "Saves directly & updates widget, with Undo alert",
-                    icon = Icons.Default.FlashOn,
-                    selected = instantMode,
-                    onClick = { onSetInstantMode(true) },
-                    modifier = Modifier.weight(1f)
-                )
-                CaptureModeTile(
-                    title = "Review First",
-                    subtitle = "Queues detected expenses for 1-tap approval",
-                    icon = Icons.Default.FactCheck,
-                    selected = !instantMode,
-                    onClick = { onSetInstantMode(false) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // 3. Pending Review Queue
-        if (pendingCaptures.isNotEmpty()) {
-            SectionHeader(
-                title = "Pending Review (${pendingCaptures.size})",
-                actionLabel = "Approve all",
-                onAction = onApproveAllPending
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                pendingCaptures.forEach { item ->
-                    AppCard(contentPadding = PaddingValues(Space.md)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.sm)
-                        ) {
-                            IconBadge(getCategoryIcon(item.category), Info, size = 38.dp)
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    item.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${item.category} • ${item.method}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${item.date} ${item.time}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                formatRMExact(item.amount),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Black
-                            )
-                        }
-                        Spacer(Modifier.height(Space.sm))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Space.sm)
-                        ) {
-                            Button(
-                                onClick = { onApprovePending(item.id, false) },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Add", style = MaterialTheme.typography.labelMedium)
-                            }
-                            FilledTonalButton(
-                                onClick = { onApprovePending(item.id, true) },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Tolong Beli", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { onDismissPending(item.id) },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text("Dismiss", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Test Parser Card
-        SectionHeader("Test Parser")
-        AppCard {
-            val samples = listOf(
-                Triple("Samsung Pay", "samsung_pay", "ZUS COFFEE" to "RM 13.90 • Visa •••• 4812"),
-                Triple("MAE DuitNow", "mae", "Payment Successful" to "You have paid RM 18.50 to Nasi Kandar Pelita via DuitNow QR."),
-                Triple("TnG eWallet", "tng", "Payment Successful" to "Paid RM 12.80 at 99 Speedmart using Touch 'n Go eWallet."),
-                Triple("CIMB OCTO", "cimb", "Transaction Alert" to "RM 65.00 was charged at Petronas Mesra on 30 Nov."),
-                Triple("GXBank", "gxbank", "Debit Alert" to "You spent RM 24.90 at Jaya Grocer with your GX Card."),
-                Triple("Promo (ignored)", "tng", "Weekend Promo" to "Spend RM 50 and win RM 1,000 cashback voucher today!")
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm)
-            ) {
-                samples.forEach { (chipLabel, srcId, content) ->
-                    FilterChip(
-                        selected = testSourceId == srcId && testBody == content.second,
-                        onClick = {
-                            testSourceId = srcId
-                            testTitle = content.first
-                            testBody = content.second
-                            testLoggedNotice = null
-                        },
-                        label = { Text(chipLabel) },
-                        shape = CircleShape
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(Space.md))
-            OutlinedTextField(
-                value = testTitle,
-                onValueChange = { testTitle = it; testLoggedNotice = null },
-                label = { Text("Notification title") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(Space.sm))
-            OutlinedTextField(
-                value = testBody,
-                onValueChange = { testBody = it; testLoggedNotice = null },
-                label = { Text("Notification text") },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(Space.md))
-
-            Surface(
-                shape = RoundedCornerShape(Radius.chip),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (previewResult != null) {
-                        Text(
-                            "Parsed: ${formatRMExact(previewResult.amount)} • ${previewResult.title}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "Category: ${previewResult.category} • Method: ${previewResult.method}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            "Ignored (non-expense, incoming credit, OTP, or promo)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            if (previewResult != null) {
-                Spacer(Modifier.height(Space.sm))
-                FilledTonalButton(
-                    onClick = {
-                        val logged = onTestCapture(selectedTestSource, testTitle, testBody, true)
-                        testLoggedNotice = if (logged != null) {
-                            if (instantMode) "Logged sample to ledger" else "Added sample to Pending Review"
-                        } else null
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.AddTask, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(Space.xs))
-                    Text(if (instantMode) "Log sample to ledger" else "Queue sample for review")
-                }
-            }
-            if (testLoggedNotice != null) {
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    testLoggedNotice!!,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        // 5. Supported Banks, eWallets & Tap-to-Pay
-        SectionHeader("Supported Apps (${PaymentSourceRegistry.sources.size})")
-        AppCard {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search bank, eWallet, Samsung Pay...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(Space.sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm)
-            ) {
-                OutlinedButton(
-                    onClick = { onSetAllSourcesEnabled(true) },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) { Text("Enable all") }
-                OutlinedButton(
-                    onClick = { onSetAllSourcesEnabled(false) },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) { Text("Disable all") }
-            }
-
-            Spacer(Modifier.height(Space.md))
-
-            PaymentSourceGroup.entries.forEach { group ->
-                val groupSources = PaymentSourceRegistry.sources.filter { src ->
-                    src.group == group && (
-                        searchQuery.isBlank() ||
-                            src.displayName.contains(searchQuery, ignoreCase = true) ||
-                            src.methodLabel.contains(searchQuery, ignoreCase = true)
-                        )
-                }
-                if (groupSources.isNotEmpty()) {
+                Text("One more step", style = MaterialTheme.typography.titleSmall, color = adaptiveWarningColor())
+                Text("Android needs you to allow notification access for RinggitWise.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Space.md))
+                Button(
+                    onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                    shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) { Text("Allow access") }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Spacer(Modifier.height(Space.sm))
                     Text(
-                        group.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = Space.sm, bottom = Space.xs)
+                        "If the switch is greyed out, open App info, tap the three dots, then Allow restricted settings.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    groupSources.forEachIndexed { idx, src ->
-                        val isSourceEnabled = src.id !in disabledSources
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = Space.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    src.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Logs as ${src.methodLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = isSourceEnabled,
-                                onCheckedChange = { onSetSourceEnabled(src.id, it) }
-                            )
-                        }
-                        if (idx < groupSources.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                    }) { Text("Open App info") }
+                }
+            }
+            if (enabled && hasAccess && !canNotify) {
+                TextButton(onClick = onRequestNotifications) { Text("Allow alerts when a payment is found") }
+            }
+        }
+
+        if (pending.isNotEmpty()) {
+            SectionHeader("To check")
+            pending.forEach { item ->
+                key(item.id) {
+                    AppCard(contentPadding = PaddingValues(top = Space.sm, bottom = Space.md)) {
+                        val tx = remember(item) { item.toTransaction() }
+                        TransactionRow(tx, onClick = { editingId = item.id }, dateLabel = longDate(item.date))
+                        if (item.rawSnippet.isNotBlank()) Text(
+                            item.rawSnippet, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Space.lg)
+                        )
+                        Spacer(Modifier.height(Space.md))
+                        Row(Modifier.padding(horizontal = Space.lg), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            val shape = RoundedCornerShape(Radius.button)
+                            val size = Modifier.weight(1f).heightIn(min = 48.dp)
+                            Button(onClick = { add(item, tx) }, shape = shape, modifier = size) { Text("Add") }
+                            FilledTonalButton(onClick = { editingId = item.id }, shape = shape, modifier = size) { Text("Edit") }
+                            OutlinedButton(onClick = { repository.dismissPendingCapture(item.id) }, shape = shape, modifier = size, contentPadding = PaddingValues(horizontal = Space.sm)) { Text("Dismiss") }
                         }
                     }
                 }
             }
+            if (pending.size > 1) Row {
+                TextButton(onClick = { repository.approveAllPendingCaptures() }) { Text("Add all ${pending.size}") }
+                TextButton(onClick = { confirmDismissAll = true }) { Text("Dismiss all") }
+            }
         }
 
-        Spacer(Modifier.height(Space.xxl))
+        if (enabled) {
+            SectionHeader("When a payment is found")
+            AppCard(contentPadding = PaddingValues(vertical = Space.sm)) {
+                ModeRow("Add it straight away", "You get an alert with Undo", instant) { repository.setAutoCaptureInstant(true) }
+                ModeRow("Let me check first", "It waits here until you add it", !instant) { repository.setAutoCaptureInstant(false) }
+            }
+        }
+
+        SourceList(disabled, repository)
+        ParserTest()
+    }
+
+    pending.find { it.id == editingId }?.let { item ->
+        EntrySheet(
+            customCategories = customCategories,
+            history = emptyList(),
+            recentRecipients = emptyList(),
+            defaultCategory = item.category,
+            defaultMethod = item.method,
+            editing = remember(item) { item.toTransaction() },
+            onDismiss = { editingId = null },
+            onScan = {},
+            onAddCustomCategory = { repository.upsertCustomCategory(it) },
+            saveLabel = "Add entry",
+            onSave = { editingId = null; add(item, it) }
+        )
+    }
+
+    if (confirmDismissAll) {
+        AlertDialog(
+            onDismissRequest = { confirmDismissAll = false },
+            title = { Text("Dismiss all ${pending.size}?") },
+            text = { Text("These payments won't be added to your spending.") },
+            confirmButton = { TextButton(onClick = { confirmDismissAll = false; repository.dismissAllPendingCaptures() }) { Text("Dismiss all") } },
+            dismissButton = { TextButton(onClick = { confirmDismissAll = false }) { Text("Cancel") } }
+        )
     }
 }
 
 @Composable
-private fun CaptureModeTile(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = modifier
+private fun ModeRow(title: String, subtitle: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).toggleable(selected, role = Role.RadioButton) { onSelect() }.padding(horizontal = Space.lg, vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        Column(
-            modifier = Modifier.padding(Space.md),
-            verticalArrangement = Arrangement.spacedBy(Space.xs)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.xs)
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(IconSize.sm)
-                )
-                Text(
-                    title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 2
-            )
+        RadioButton(selected = selected, onClick = null)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun SourceList(disabled: Set<String>, repository: FinanceRepository) {
+    val sources = PaymentSourceRegistry.sources
+    var open by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    SectionHeader("Banks and eWallets", actionLabel = if (open) "Close" else "Choose", onAction = { open = !open })
+    if (!open) {
+        AppCard(onClick = { open = true }) {
+            Text("${sources.count { it.id !in disabled }} of ${sources.size} on", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(Space.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                sources.filter { it.id !in disabled }.take(7).forEach { ServiceMark(ServiceBrands.forSource(it.id, it.methodLabel), size = 36.dp) }
+            }
+        }
+        return
+    }
+    AppCard {
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, label = { Text("Find a bank or eWallet") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true, shape = CircleShape, modifier = Modifier.fillMaxWidth()
+        )
+        Row {
+            TextButton(onClick = { repository.setAllAutoCaptureSourcesEnabled(true) }) { Text("Turn all on") }
+            TextButton(onClick = { repository.setAllAutoCaptureSourcesEnabled(false) }) { Text("Turn all off") }
+        }
+        PaymentSourceGroup.entries.forEach { group ->
+            val matches = sources.filter { it.group == group && it.displayName.contains(query.trim(), ignoreCase = true) }
+            if (matches.isNotEmpty()) {
+                Text(group.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.md))
+                matches.forEach { source ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(source.id !in disabled, role = Role.Switch) { repository.setAutoCaptureSourceEnabled(source.id, it) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.md)
+                    ) {
+                        ServiceMark(ServiceBrands.forSource(source.id, source.methodLabel), size = 36.dp)
+                        Text(source.displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Switch(checked = source.id !in disabled, onCheckedChange = null)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Shows how a notification would be read. Nothing here is saved. */
+@Composable
+private fun ParserTest() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(if (open) "Hide notification test" else "Test a notification") }
+    if (!open) return
+    val sources = PaymentSourceRegistry.sources
+    var sourceId by rememberSaveable { mutableStateOf("tng") }
+    var text by rememberSaveable { mutableStateOf("You have paid RM12.80 to 99 Speedmart.") }
+    val source = sources.firstOrNull { it.id == sourceId } ?: sources.first()
+    val result = remember(source, text) { NotificationTransactionParser.parseWithSource(source = source, title = "", text = text) }
+    AppCard {
+        ChipRow(edge = 0.dp) {
+            sources.forEach { s -> FilterChip(selected = s.id == source.id, onClick = { sourceId = s.id }, label = { Text(s.displayName) }, shape = CircleShape) }
+        }
+        OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Notification text") }, shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(Space.md))
+        Text(
+            if (result == null) "This would be ignored" else "${result.title}, ${formatRMExact(result.amount)}, ${result.category}",
+            style = MaterialTheme.typography.titleSmall
+        )
     }
 }

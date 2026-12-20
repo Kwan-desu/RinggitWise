@@ -5,8 +5,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,541 +13,303 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.ringgitwise.app.data.FinanceRepository
-import com.ringgitwise.app.data.GeminiProposedAction
-import com.ringgitwise.app.data.StatementParser
-import com.ringgitwise.app.data.Transaction
+import com.ringgitwise.app.data.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
-private sealed interface ScanReviewItem {
-    val uid: String
-    data class OfflineTx(override val uid: String, val tx: Transaction) : ScanReviewItem
-    data class AiAction(override val uid: String, val action: GeminiProposedAction) : ScanReviewItem
-}
+private const val MAX_PDF_BYTES = 12 * 1024 * 1024
 
-/**
- * Unified Scan & Import screen:
- * Automatically routes images, PDFs, statement text, and natural-language prompts
- * between offline Google ML Kit OCR / StatementParser and Gemini Cloud AI.
- */
+/** A new entry to add, or a [change] to an entry that is already saved ([tx]). */
+private data class Found(val tx: Transaction, val change: GeminiProposedAction? = null, val duplicate: Boolean = false)
+
+private class ScanResult(val found: List<Found>, val message: String? = null, val recognisedText: String = "")
+
+/** Text that asks for something, rather than listing payments. */
+private val COMMAND = Regex("""^\s*(delete|remove|change|update|edit|fix|rename|move|show|how|what|which|when|buang|padam|tukar|ubah|berapa)\b|\?\s*$""", RegexOption.IGNORE_CASE)
+
 @Composable
 fun SmartScanScreen(
     repository: FinanceRepository,
-    onImportTransactions: (List<Transaction>) -> Unit,
-    onNavigateToSettings: () -> Unit
+    onImport: (List<Transaction>, List<GeminiProposedAction>) -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    DisposableEffect(recognizer) { onDispose { recognizer.close() } }
 
-    val geminiApiKey by repository.geminiApiKey.collectAsState()
-    val geminiModel by repository.geminiModel.collectAsState()
-    val hasGeminiKey = geminiApiKey.isNotBlank()
+    val geminiKey by repository.geminiApiKey.collectAsState()
+    val hasGemini = geminiKey.isNotBlank()
 
-    var isBusy by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var answerSummary by remember { mutableStateOf<String?>(null) }
-    var needsKeyForPdf by remember { mutableStateOf(false) }
-    var rawOcrText by remember { mutableStateOf("") }
-    var showRawText by remember { mutableStateOf(false) }
-    var inputText by remember { mutableStateOf("") }
-    var reviewItems by remember { mutableStateOf<List<ScanReviewItem>>(emptyList()) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var needsKey by remember { mutableStateOf(false) }
+    var recognised by remember { mutableStateOf("") }
+    var showRecognised by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<Found>>(emptyList()) }
+    var editing by remember { mutableStateOf<Transaction?>(null) }
+    var text by rememberSaveable { mutableStateOf("") }
+    var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val customCategories by repository.customCategories.collectAsState()
 
-    suspend fun runOfflineOcr(image: InputImage): Pair<String, List<Transaction>> =
-        suspendCancellableCoroutine { cont ->
+    fun review(txs: List<Transaction>) = txs.map { tx ->
+        val known = if (tx.method == StatementParser.UNKNOWN_METHOD) tx.copy(method = repository.lastMethod) else tx
+        Found(known, duplicate = repository.looksAlreadySaved(known))
+    }
+
+    fun fromGemini(res: GeminiExecutionResult): ScanResult {
+        val adds = review(res.actions.filter { it.actionType == "ADD" && it.amount > 0 }.map(repository::toTransaction))
+        val changes = res.actions.filter { it.actionType == "UPDATE" || it.actionType == "DELETE" }
+        val matched = changes.mapNotNull { a -> repository.targetOf(a)?.let { Found(it, a) } }
+        val missed = changes.size - matched.size
+        val note = res.summary.trim() + if (missed > 0) "\n$missed ${if (missed == 1) "change" else "changes"} skipped because the entry wasn't found." else ""
+        return ScanResult(adds + matched, note.trim().ifEmpty { null })
+    }
+
+    fun run(label: String, work: suspend () -> ScanResult) {
+        scope.launch {
+            busy = label
+            message = null
+            needsKey = false
+            recognised = ""
+            found = emptyList()
+            try {
+                val result = work()
+                found = result.found
+                recognised = result.recognisedText
+                message = result.message ?: if (result.found.isEmpty()) "No payments found" else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "That didn't work. ${e.localizedMessage.orEmpty()}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    suspend fun readOnPhone(uri: Uri): ScanResult {
+        val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
+        val words = suspendCancellableCoroutine { cont ->
             recognizer.process(image)
-                .addOnSuccessListener { visionText ->
-                    val txt = visionText.text
-                    val parsed = StatementParser.parseFinancialText(txt)
-                    if (cont.isActive) cont.resume(txt to parsed)
-                }
-                .addOnFailureListener {
-                    if (cont.isActive) cont.resume("" to emptyList())
-                }
+                .addOnSuccessListener { if (cont.isActive) cont.resume(it.text) }
+                .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
         }
-
-    fun processBitmap(bitmap: Bitmap) {
-        scope.launch {
-            isBusy = true
-            needsKeyForPdf = false
-            answerSummary = null
-            rawOcrText = ""
-            reviewItems = emptyList()
-            try {
-                if (hasGeminiKey) {
-                    statusText = "Reading image"
-                    val bytes = withContext(Dispatchers.Default) {
-                        ByteArrayOutputStream().use { bos ->
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, bos)
-                            bos.toByteArray()
-                        }
-                    }
-                    val res = repository.callGemini(
-                        prompt = "Extract all transactions from this receipt or statement image.",
-                        fileBytes = bytes,
-                        mimeType = "image/jpeg"
-                    )
-                    if (res.success && res.actions.isNotEmpty()) {
-                        reviewItems = res.actions.mapIndexed { i, act ->
-                            ScanReviewItem.AiAction("ai_${System.currentTimeMillis()}_$i", act)
-                        }
-                        answerSummary = res.summary.takeIf { it.isNotBlank() }
-                        statusText = "Detected ${reviewItems.size} item(s)"
-                        return@launch
-                    }
-                }
-
-                statusText = if (hasGeminiKey) "Falling back to offline OCR" else "Scanning on-device"
-                val (ocrText, txs) = runOfflineOcr(InputImage.fromBitmap(bitmap, 0))
-                rawOcrText = ocrText
-                reviewItems = txs.mapIndexed { i, tx ->
-                    ScanReviewItem.OfflineTx("ocr_${System.currentTimeMillis()}_$i", tx)
-                }
-                statusText = if (txs.isEmpty()) {
-                    "No transactions detected"
-                } else {
-                    "Detected ${txs.size} transaction(s)"
-                }
-            } catch (e: Exception) {
-                statusText = e.localizedMessage ?: "Scan failed"
-            } finally {
-                isBusy = false
-            }
-        }
+        return ScanResult(review(StatementParser.parseFinancialText(words)), recognisedText = words)
     }
 
-    fun processGalleryUri(uri: Uri) {
-        scope.launch {
-            isBusy = true
-            needsKeyForPdf = false
-            answerSummary = null
-            rawOcrText = ""
-            reviewItems = emptyList()
-            try {
-                val bitmap = withContext(Dispatchers.IO) {
-                    repository.loadSafeBitmapFromUri(uri, maxDim = 1600)
-                }
-                if (bitmap != null) {
-                    if (hasGeminiKey) {
-                        statusText = "Reading image"
-                        val bytes = withContext(Dispatchers.Default) {
-                            ByteArrayOutputStream().use { bos ->
-                                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, bos)
-                                bos.toByteArray()
-                            }
-                        }
-                        val res = repository.callGemini(
-                            prompt = "Extract all transactions from this receipt or financial screenshot.",
-                            fileBytes = bytes,
-                            mimeType = "image/jpeg"
-                        )
-                        if (res.success && res.actions.isNotEmpty()) {
-                            reviewItems = res.actions.mapIndexed { i, act ->
-                                ScanReviewItem.AiAction("ai_${System.currentTimeMillis()}_$i", act)
-                            }
-                            answerSummary = res.summary.takeIf { it.isNotBlank() }
-                            statusText = "Detected ${reviewItems.size} item(s)"
-                            return@launch
-                        }
-                    }
-                }
-
-                statusText = if (hasGeminiKey) "Falling back to offline OCR" else "Scanning on-device"
-                val (ocrText, txs) = runOfflineOcr(InputImage.fromFilePath(context, uri))
-                rawOcrText = ocrText
-                reviewItems = txs.mapIndexed { i, tx ->
-                    ScanReviewItem.OfflineTx("ocr_${System.currentTimeMillis()}_$i", tx)
-                }
-                statusText = if (txs.isEmpty()) {
-                    "No transactions detected"
-                } else {
-                    "Detected ${txs.size} transaction(s)"
-                }
-            } catch (e: Exception) {
-                statusText = e.localizedMessage ?: "Could not open image"
-            } finally {
-                isBusy = false
-            }
-        }
+    fun readImage(uri: Uri) = run("Reading the picture") {
+        if (!hasGemini) return@run readOnPhone(uri)
+        val bytes = withContext(Dispatchers.IO) {
+            repository.loadSafeBitmapFromUri(uri, 2048)?.let { bmp -> ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray() }
+        } ?: return@run ScanResult(emptyList(), "Couldn't open that picture")
+        val res = repository.callGemini("Extract every transaction from this receipt, statement or payment screenshot.", bytes, "image/jpeg")
+        if (res.success && res.actions.isNotEmpty()) return@run fromGemini(res)
+        val offline = readOnPhone(uri)
+        // Say why Gemini was not used, instead of quietly giving a weaker result
+        if (res.success) offline
+        else ScanResult(offline.found, "Gemini couldn't read it, so this was read on your phone. ${res.errorMessage.orEmpty().take(160)}", offline.recognisedText)
     }
 
-    fun processPdfUri(uri: Uri) {
-        if (!hasGeminiKey) {
-            needsKeyForPdf = true
-            statusText = "PDF statements require a Gemini API key in Settings"
+    fun readPdf(uri: Uri) {
+        if (!hasGemini) {
+            message = "PDF statements need a Gemini key"
+            needsKey = true
             return
         }
-        scope.launch {
-            isBusy = true
-            needsKeyForPdf = false
-            answerSummary = null
-            rawOcrText = ""
-            reviewItems = emptyList()
-            try {
-                statusText = "Reading PDF"
-                val bytes = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val maxBytes = 12 * 1024 * 1024
-                        val data = stream.readBytes()
-                        if (data.size > maxBytes) null else data
+        run("Reading the PDF") {
+            // Stops at the limit instead of loading a huge file first
+            val bytes = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (out.size() <= MAX_PDF_BYTES) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
                     }
+                    out.toByteArray()
                 }
-                if (bytes == null) {
-                    statusText = "PDF exceeds 12 MB limit or could not be read"
-                    return@launch
-                }
-                val res = repository.callGemini(
-                    prompt = "Parse this bank or eWallet PDF statement and extract every transaction.",
-                    fileBytes = bytes,
-                    mimeType = "application/pdf"
-                )
-                if (res.success) {
-                    reviewItems = res.actions.mapIndexed { i, act ->
-                        ScanReviewItem.AiAction("pdf_${System.currentTimeMillis()}_$i", act)
-                    }
-                    answerSummary = res.summary.takeIf { it.isNotBlank() }
-                    statusText = if (reviewItems.isEmpty()) "No transactions found in PDF" else "Extracted ${reviewItems.size} item(s)"
-                } else {
-                    statusText = res.errorMessage ?: "PDF extraction failed"
-                }
-            } catch (e: Exception) {
-                statusText = e.localizedMessage ?: "PDF error"
-            } finally {
-                isBusy = false
-            }
+            } ?: return@run ScanResult(emptyList(), "Couldn't open that file")
+            if (bytes.size > MAX_PDF_BYTES) return@run ScanResult(emptyList(), "That PDF is over 12 MB. Try a shorter statement.")
+            val res = repository.callGemini("Extract every transaction from this bank or eWallet statement.", bytes, "application/pdf")
+            if (res.success) fromGemini(res) else ScanResult(emptyList(), "Gemini couldn't read it. ${res.errorMessage.orEmpty().take(160)}")
         }
     }
 
-    fun extractFromText() {
-        val raw = inputText.trim()
-        if (raw.isBlank()) return
-        scope.launch {
-            isBusy = true
-            needsKeyForPdf = false
-            answerSummary = null
-            rawOcrText = ""
-            reviewItems = emptyList()
-            try {
-                val offline = StatementParser.parseFinancialText(raw)
-                if (offline.isNotEmpty()) {
-                    reviewItems = offline.mapIndexed { i, tx ->
-                        ScanReviewItem.OfflineTx("txt_${System.currentTimeMillis()}_$i", tx)
-                    }
-                    statusText = "Parsed ${offline.size} transaction(s)"
-                    return@launch
-                }
-
-                if (hasGeminiKey) {
-                    statusText = "Understanding text"
-                    val res = repository.callGemini(prompt = raw)
-                    if (res.success) {
-                        reviewItems = res.actions.mapIndexed { i, act ->
-                            ScanReviewItem.AiAction("cmd_${System.currentTimeMillis()}_$i", act)
-                        }
-                        answerSummary = res.summary.takeIf { it.isNotBlank() }
-                        statusText = if (reviewItems.isEmpty()) null else "Ready (${reviewItems.size})"
-                    } else {
-                        statusText = res.errorMessage ?: "Could not parse text"
-                    }
-                } else {
-                    statusText = "No matching transaction lines found"
-                }
-            } catch (e: Exception) {
-                statusText = e.localizedMessage ?: "Parse error"
-            } finally {
-                isBusy = false
-            }
+    fun readText() {
+        val raw = text.trim()
+        val command = COMMAND.containsMatchIn(raw)
+        if (command && !hasGemini) {
+            message = "Questions and changes need a Gemini key"
+            needsKey = true
+            return
+        }
+        run("Reading the text") {
+            val offline = if (command) emptyList() else StatementParser.parseFinancialText(raw)
+            if (offline.isNotEmpty()) return@run ScanResult(review(offline.map { if (it.note == "Scanned via OCR") it.copy(note = "") else it }))
+            if (!hasGemini) return@run ScanResult(emptyList(), "No payments found. Try \"Mamak lunch RM 14.50\".")
+            val res = repository.callGemini(raw, includeLedgerContext = command)
+            if (res.success) fromGemini(res) else ScanResult(emptyList(), "Gemini couldn't read it. ${res.errorMessage.orEmpty().take(160)}")
         }
     }
 
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) processBitmap(bmp)
-    }
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) processGalleryUri(uri)
-    }
-    val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) processPdfUri(uri)
-    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken -> if (taken) photo?.let(::readImage) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(::readImage) }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::readPdf) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Space.lg, vertical = Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.lg)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(top = Space.sm, bottom = Space.xxl).navigationBarsPadding().imePadding(),
+        verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        // 1. Capture Card (Camera / Gallery / PDF auto-routed)
-        AppCard(container = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("Scan or import", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                if (hasGeminiKey) "Auto-routing: Gemini ($geminiModel) with offline OCR fallback"
-                else "Auto-routing: On-device OCR (add Gemini key in Settings for PDFs)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(Space.lg))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm)
-            ) {
-                Button(
-                    onClick = { cameraLauncher.launch(null) },
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(Radius.button),
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Camera", maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = {
-                        galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(Radius.button),
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Gallery", maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(Radius.button),
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(IconSize.sm))
-                    Spacer(Modifier.width(6.dp))
-                    Text("PDF", maxLines = 1)
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SourceButton(Icons.Outlined.PhotoCamera, "Camera", busy == null) {
+                val file = File(context.cacheDir, "shared").apply { mkdirs() }.resolve("scan.jpg")
+                photo = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                runCatching { camera.launch(photo!!) }.onFailure { message = "No camera app found" }
             }
-
-            if (needsKeyForPdf) {
-                Spacer(Modifier.height(Space.md))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "Add a free Gemini key for PDF statements",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onNavigateToSettings) {
-                        Text("Open Settings")
-                    }
-                }
-            }
+            SourceButton(Icons.Outlined.Image, "Gallery", busy == null) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            SourceButton(Icons.Outlined.Description, "PDF", busy == null) { pdf.launch(arrayOf("application/pdf")) }
         }
 
-        // 2. Paste Statement or Type Note Card
         AppCard {
-            Text("Paste statement or type expense", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(Space.sm))
             OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text("Paste TNG / bank lines or type e.g. Mamak lunch RM 14.50") },
-                minLines = 2,
-                maxLines = 5,
-                shape = RoundedCornerShape(Radius.button),
-                modifier = Modifier.fillMaxWidth()
+                value = text, onValueChange = { text = it },
+                label = { Text("Type or paste") },
+                placeholder = { Text("Mamak lunch RM 14.50, or lines from a statement") },
+                minLines = 2, maxLines = 6, shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(Space.md))
             Button(
-                onClick = { extractFromText() },
-                enabled = !isBusy && inputText.isNotBlank(),
-                shape = RoundedCornerShape(Radius.button),
-                modifier = Modifier.fillMaxWidth().height(46.dp)
-            ) {
-                Text("Extract")
-            }
+                onClick = ::readText, enabled = busy == null && text.isNotBlank(),
+                shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) { Text("Find payments") }
         }
 
-        // 3. Status / Summary
-        if (isBusy || !statusText.isNullOrBlank()) {
-            Surface(
-                shape = RoundedCornerShape(Radius.chip),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(Space.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.md)
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(IconSize.sm), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        statusText ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        Text(
+            if (hasGemini) "Pictures and PDFs are sent to Google Gemini to be read." else "Pictures are read on your phone and not sent anywhere.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Space.sm)
+        )
+
+        busy?.let {
+            Row(Modifier.padding(Space.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                Text(it, style = MaterialTheme.typography.titleSmall)
             }
         }
-
-        if (!answerSummary.isNullOrBlank() && !isBusy) {
+        message?.let {
             AppCard {
-                Text(answerSummary!!, style = MaterialTheme.typography.bodyMedium)
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+                if (needsKey) TextButton(onClick = onOpenSettings) { Text("Add a key in Settings") }
             }
         }
 
-        // 4. Unified Review & Import List
-        if (reviewItems.isNotEmpty() && !isBusy) {
-            val totalAdd = reviewItems.sumOf { item ->
-                when (item) {
-                    is ScanReviewItem.OfflineTx -> item.tx.amount
-                    is ScanReviewItem.AiAction -> if (item.action.actionType == "ADD") item.action.amount else 0.0
-                }
-            }
-
-            SectionHeader(
-                title = "Ready to apply (${reviewItems.size})",
-                actionLabel = null
-            )
-
-            AppCard(container = MaterialTheme.colorScheme.primaryContainer) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "${reviewItems.size} item(s)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        if (totalAdd > 0) {
-                            Text(
-                                "Total ${formatRMExact(totalAdd)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            val offlineTxs = reviewItems.filterIsInstance<ScanReviewItem.OfflineTx>().map { it.tx }
-                            val aiActions = reviewItems.filterIsInstance<ScanReviewItem.AiAction>().map { it.action }
-                            if (aiActions.isNotEmpty()) {
-                                repository.executeMultipleActions(aiActions)
-                            }
-                            if (offlineTxs.isNotEmpty()) {
-                                onImportTransactions(offlineTxs)
-                            } else {
-                                onImportTransactions(emptyList())
-                            }
-                            reviewItems = emptyList()
-                            inputText = ""
-                            statusText = "Applied to ledger"
-                        },
-                        shape = RoundedCornerShape(Radius.button)
-                    ) {
-                        Text("Import all")
+        if (found.isNotEmpty()) {
+            val adds = found.filter { it.change == null }
+            val spent = adds.filter { it.tx.countsAsSpend }.sumOf { it.tx.amount }
+            val received = adds.filter { it.tx.isIncome }.sumOf { it.tx.amount }
+            val duplicates = found.filter { it.duplicate }
+            SectionHeader("Check before saving")
+            if (duplicates.isNotEmpty()) {
+                AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${duplicates.size} look already saved", style = MaterialTheme.typography.titleSmall, color = adaptiveWarningColor(), modifier = Modifier.weight(1f))
+                        TextButton(onClick = { found = found - duplicates.toSet() }) { Text("Leave out") }
                     }
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                reviewItems.forEach { item ->
-                    val title = when (item) {
-                        is ScanReviewItem.OfflineTx -> item.tx.title
-                        is ScanReviewItem.AiAction -> item.action.title
-                    }
-                    val meta = when (item) {
-                        is ScanReviewItem.OfflineTx -> "${item.tx.date} • ${item.tx.category} • ${item.tx.method}"
-                        is ScanReviewItem.AiAction -> "${item.action.actionType} • ${item.action.date} • ${item.action.category}"
-                    }
-                    val amt = when (item) {
-                        is ScanReviewItem.OfflineTx -> item.tx.amount
-                        is ScanReviewItem.AiAction -> item.action.amount
-                    }
-                    AppCard(contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.sm)
-                        ) {
+            AppCard(contentPadding = PaddingValues(vertical = Space.sm)) {
+                found.forEach { item ->
+                    key(item.tx.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                TransactionRow(item.tx, onClick = { if (item.change == null) editing = item.tx }, dateLabel = longDate(item.tx.date))
+                                val note = when {
+                                    item.change?.actionType == "DELETE" -> "Will be deleted"
+                                    item.change != null -> describeChange(item.tx, item.change)
+                                    item.duplicate -> "Looks already saved"
+                                    else -> null
+                                }
+                                if (note != null) Text(
+                                    note, style = MaterialTheme.typography.bodySmall,
+                                    color = if (item.change?.actionType == "DELETE") adaptiveDangerColor() else adaptiveWarningColor(),
+                                    modifier = Modifier.padding(start = 72.dp, bottom = Space.sm)
+                                )
                             }
-                            if (amt > 0) {
-                                Text(formatRMExact(amt), style = MaterialTheme.typography.titleSmall)
-                            }
-                            IconButton(
-                                onClick = { reviewItems = reviewItems.filter { it.uid != item.uid } },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Remove", modifier = Modifier.size(IconSize.sm), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            IconButton(onClick = { found = found - item }) { Icon(Icons.Outlined.Close, contentDescription = "Leave out ${item.tx.title}") }
                         }
                     }
                 }
             }
-        }
-
-        // 5. Optional Raw OCR Text
-        if (rawOcrText.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(Radius.card),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showRawText = !showRawText }
+            val totals = listOfNotNull(
+                "${formatRMExact(spent)} spent".takeIf { spent > 0 },
+                "${formatRMExact(received)} in".takeIf { received > 0 }
+            ).joinToString(", ")
+            if (totals.isNotEmpty()) Text(totals, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = Space.sm))
+            Button(
+                onClick = { onImport(adds.map { it.tx }, found.mapNotNull { it.change }) },
+                shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) {
-                Column(modifier = Modifier.padding(Space.md)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Raw OCR text", style = MaterialTheme.typography.labelLarge)
-                        Icon(
-                            if (showRawText) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (showRawText) {
-                        Spacer(Modifier.height(Space.sm))
-                        Text(rawOcrText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                Text(if (adds.size == found.size) "Save ${found.size} ${if (found.size == 1) "entry" else "entries"}" else "Apply ${found.size} ${if (found.size == 1) "change" else "changes"}")
             }
         }
 
-        Spacer(Modifier.height(Space.xxl))
+        if (recognised.isNotBlank()) {
+            TextButton(onClick = { showRecognised = !showRecognised }) { Text(if (showRecognised) "Hide the text it read" else "Show the text it read") }
+            if (showRecognised) AppCard { Text(recognised, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+
+    editing?.let { tx ->
+        EntrySheet(
+            customCategories = customCategories,
+            history = emptyList(),
+            recentRecipients = emptyList(),
+            defaultCategory = tx.category,
+            defaultMethod = tx.method,
+            editing = tx,
+            onDismiss = { editing = null },
+            onScan = {},
+            onAddCustomCategory = { repository.upsertCustomCategory(it) },
+            onSave = { updated ->
+                found = found.map { if (it.tx.id == updated.id) Found(updated, duplicate = repository.looksAlreadySaved(updated)) else it }
+                editing = null
+            }
+        )
+    }
+}
+
+private fun describeChange(tx: Transaction, a: GeminiProposedAction): String = "Will change: " + listOfNotNull(
+    a.title.takeIf { it.isNotBlank() && it != tx.title }?.let { "name to $it" },
+    a.amount.takeIf { it > 0 && it != tx.amount }?.let { "amount to ${formatRMExact(it)}" },
+    a.category.takeIf { it.isNotBlank() && it != tx.category }?.let { "category to $it" },
+    a.date.takeIf { it.isNotBlank() && it != tx.date }?.let { "date to ${longDate(it)}" },
+    a.claimRecipient.takeIf { it.isNotBlank() && it != tx.claimRecipient }?.let { "bought for $it" }
+).joinToString(", ").ifEmpty { "no visible difference" }
+
+@Composable
+private fun RowScope.SourceButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(Radius.card), contentPadding = PaddingValues(vertical = Space.lg), modifier = Modifier.weight(1f)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp))
+            Text(label)
+        }
     }
 }

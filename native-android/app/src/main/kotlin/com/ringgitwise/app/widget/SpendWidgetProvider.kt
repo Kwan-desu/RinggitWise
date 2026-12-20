@@ -1,5 +1,6 @@
 package com.ringgitwise.app.widget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -17,6 +18,7 @@ import com.ringgitwise.app.data.SpendSnapshot
 import com.ringgitwise.app.data.WidgetBridge
 import com.ringgitwise.app.data.formatDueLabel
 import com.ringgitwise.app.ui.theme.AppThemeMode
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 
@@ -26,7 +28,36 @@ import kotlin.math.abs
  */
 class SpendWidgetProvider : AppWidgetProvider() {
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_NEW_DAY || intent.action in CLOCK_CHANGES) WidgetBridge.requestRefresh(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(newDayIntent(context))
+    }
+
+    /** Redraws just after midnight, when "today" and "safe today" start over. */
+    private fun scheduleNewDay(context: Context) {
+        val midnight = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 30)
+        }
+        context.getSystemService(AlarmManager::class.java)?.set(AlarmManager.RTC, midnight.timeInMillis, newDayIntent(context))
+    }
+
+    private fun newDayIntent(context: Context) = PendingIntent.getBroadcast(
+        context, 7, Intent(context, SpendWidgetProvider::class.java).setAction(ACTION_NEW_DAY),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private companion object {
+        const val ACTION_NEW_DAY = "com.ringgitwise.app.action.NEW_DAY"
+        val CLOCK_CHANGES = setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        scheduleNewDay(context)
         val snap = WidgetBridge.snapshot(context)
         val theme = resolveThemeMode(context)
         appWidgetIds.forEach { id ->
@@ -157,11 +188,15 @@ class SpendWidgetProvider : AppWidgetProvider() {
         )
         views.setTextViewText(
             R.id.widget_left_value,
-            if (narrow) compactRm(snap.remaining) else rm(snap.remaining)
+            if (narrow) compactRm(abs(snap.remaining)) else rm(abs(snap.remaining))
         )
         views.setTextViewText(
             R.id.widget_left_caption,
-            if (narrow) "$pct% used" else "left of ${rm(snap.budget)} • $pct% used"
+            when {
+                snap.remaining < 0 -> if (narrow) "over budget" else "over your ${rm(snap.budget)} budget"
+                narrow -> "left • $pct% used"
+                else -> "left of ${rm(snap.budget)} • $pct% used"
+            }
         )
         views.setProgressBar(R.id.widget_progress, 100, pct, false)
         views.setTextViewText(

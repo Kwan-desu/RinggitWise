@@ -13,8 +13,10 @@ import java.util.Locale
 object ExportManager {
 
     private fun esc(v: String): String {
-        val needsQuotes = v.contains(',') || v.contains('"') || v.contains('\n')
-        val inner = v.replace("\"", "\"\"")
+        // A leading = + - @ would run as a formula when the file is opened in Excel
+        val safe = if (v.isNotEmpty() && v[0] in "=+-@\t") "'$v" else v
+        val needsQuotes = safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        val inner = safe.replace("\"", "\"\"")
         return if (needsQuotes) "\"$inner\"" else inner
     }
 
@@ -24,7 +26,7 @@ object ExportManager {
         transactions.sortedWith(compareBy({ it.date }, { it.time })).forEach { t ->
             sb.append(listOf(
                 t.date, t.time, t.title, t.category, t.method,
-                if (t.type == "credit") "Income/Top up" else "Expense",
+                when { t.isIncome -> "Income"; t.isTransfer -> "Top up"; else -> "Expense" },
                 String.format(Locale.US, "%.2f", t.amount),
                 t.note,
                 if (t.isHelpBuy) "Yes" else "No",
@@ -65,7 +67,7 @@ object ExportManager {
         val rule = Paint().apply { color = line; strokeWidth = 1f }
         val barBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
 
-        val expenses = transactions.filter { it.type != "credit" && it.amount > 0 }
+        val expenses = transactions.filter { it.countsAsSpend }
         val income = transactions.filter { it.type == "credit" }.sumOf { it.amount }
         val spent = expenses.sumOf { it.amount }
         val byCat = expenses.groupBy { it.category.ifBlank { "Other" } }
@@ -97,7 +99,7 @@ object ExportManager {
         val boxW = (pageW - margin * 2 - 16f) / 3f
         val summary = listOf(
             "Total spent" to rm(spent),
-            (if (monthlyBudget != null) "Budget" else "Income / top ups") to rm(monthlyBudget ?: income),
+            (if (monthlyBudget != null) "Budget" else "Money in") to rm(monthlyBudget ?: income),
             "Transactions" to "${transactions.size}"
         )
         summary.forEachIndexed { i, (label, value) ->

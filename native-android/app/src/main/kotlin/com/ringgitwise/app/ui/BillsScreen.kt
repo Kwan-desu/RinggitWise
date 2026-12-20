@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,8 +21,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
-import com.ringgitwise.app.ui.theme.Danger
-import com.ringgitwise.app.ui.theme.Warning
 import java.util.Calendar
 
 private data class BillTemplate(val name: String, val amount: Double, val category: String, val dueDay: Int = 1)
@@ -46,19 +43,20 @@ private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 @Composable
 fun BillsScreen(
     bills: List<RecurringBill>,
+    today: String,
     customCategories: List<CustomCategory> = emptyList(),
     remindersEnabled: Boolean,
     onToggleReminders: (Boolean) -> Unit,
     onUpsert: (RecurringBill) -> Unit,
     onDelete: (String) -> Unit,
-    onMarkPaid: (RecurringBill) -> Unit,
+    onMarkPaid: (RecurringBill, logExpense: Boolean) -> Unit,
     onUnmarkPaid: (RecurringBill) -> Unit,
     onAddCustomCategory: (CustomCategory) -> Unit = {}
 ) {
     var editing by remember { mutableStateOf<RecurringBill?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    val cal = remember(bills) { Calendar.getInstance() }
+    val cal = remember(bills, today) { Calendar.getInstance() }
     val active = bills.filter { it.isActive }
     val unpaid = active.filter { !it.isPaidThisPeriod(cal) }.sortedBy { it.daysUntilDue(cal) }
     val dueSoon = unpaid.filter { it.daysUntilDue(cal) <= 7 }
@@ -75,25 +73,18 @@ fun BillsScreen(
         ) {
             item {
                 AppCard(container = MaterialTheme.colorScheme.surfaceContainerHigh, contentPadding = PaddingValues(Space.xl)) {
-                    Text("Fixed costs per month", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Bills per month", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(formatRMExact(fixedMonthly), style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.height(Space.md))
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        StatusPill("${dueSoon.size} due in 7 days", if (dueSoon.isEmpty()) MaterialTheme.colorScheme.primary else Warning)
-                        if (dueSoon.isNotEmpty()) StatusPill(formatRMExact(dueSoonTotal), Warning)
+                        StatusPill(if (dueSoon.isEmpty()) "Nothing due this week" else "${dueSoon.size} due this week", if (dueSoon.isEmpty()) MaterialTheme.colorScheme.primary else adaptiveWarningColor())
+                        if (dueSoon.isNotEmpty()) StatusPill(formatRMExact(dueSoonTotal), adaptiveWarningColor())
                     }
                 }
             }
             item {
                 AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
-                    ListRow(
-                        icon = Icons.Outlined.NotificationsActive,
-                        tint = MaterialTheme.colorScheme.primary,
-                        title = "Due-date reminders",
-                        subtitle = "Notify me before a bill is due",
-                        onClick = { onToggleReminders(!remindersEnabled) },
-                        trailing = { Switch(checked = remindersEnabled, onCheckedChange = onToggleReminders) }
-                    )
+                    ToggleRow("Remind me before bills are due", remindersEnabled, onToggleReminders)
                 }
             }
 
@@ -111,11 +102,11 @@ fun BillsScreen(
 
             if (dueSoon.isNotEmpty()) {
                 item { SectionHeader("Due soon") }
-                items(dueSoon, key = { it.id }) { bill -> BillRow(bill, cal, false, { editing = bill }, { onMarkPaid(bill) }) }
+                items(dueSoon, key = { it.id }) { bill -> BillRow(bill, cal, false, { editing = bill }, { onMarkPaid(bill, true) }) }
             }
             if (later.isNotEmpty()) {
                 item { SectionHeader("Later") }
-                items(later, key = { it.id }) { bill -> BillRow(bill, cal, false, { editing = bill }, { onMarkPaid(bill) }) }
+                items(later, key = { it.id }) { bill -> BillRow(bill, cal, false, { editing = bill }, { onMarkPaid(bill, true) }) }
             }
             if (paid.isNotEmpty()) {
                 item { SectionHeader("Paid this period") }
@@ -141,7 +132,8 @@ fun BillsScreen(
             onAddCustomCategory = onAddCustomCategory,
             onDismiss = { creating = false; editing = null },
             onSave = { onUpsert(it); creating = false; editing = null },
-            onDelete = { id -> onDelete(id); creating = false; editing = null }
+            onDelete = { id -> onDelete(id); creating = false; editing = null },
+            onMarkPaidOnly = { onMarkPaid(it, false); creating = false; editing = null }
         )
     }
 }
@@ -151,8 +143,8 @@ private fun BillRow(bill: RecurringBill, cal: Calendar, isPaid: Boolean, onEdit:
     val days = bill.daysUntilDue(cal)
     val tint = when {
         isPaid -> MaterialTheme.colorScheme.primary
-        days < 0 -> Danger
-        days <= 3 -> Warning
+        days < 0 -> adaptiveDangerColor()
+        days <= 3 -> adaptiveWarningColor()
         else -> MaterialTheme.colorScheme.secondary
     }
     AppCard(onClick = onEdit, contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.md)) {
@@ -160,11 +152,11 @@ private fun BillRow(bill: RecurringBill, cal: Calendar, isPaid: Boolean, onEdit:
             IconBadge(if (isPaid) Icons.Default.CheckCircle else getCategoryIcon(bill.category), tint)
             Column(Modifier.weight(1f)) {
                 Text(bill.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val freq = if (bill.frequency == "yearly") "Yearly • ${MONTHS[(bill.dueMonth - 1).coerceIn(0, 11)]} ${bill.dueDay}" else "Monthly • day ${bill.dueDay}"
+                val freq = if (bill.frequency == "yearly") "Yearly, ${MONTHS[(bill.dueMonth - 1).coerceIn(0, 11)]} ${bill.dueDay}" else "Monthly, day ${bill.dueDay}"
                 Text(
-                    if (isPaid) "$freq • next ${formatDueLabel(days).lowercase()}" else "$freq • ${formatDueLabel(days)}",
+                    if (isPaid) "$freq, next ${formatDueLabel(days).lowercase()}" else "$freq, ${formatDueLabel(days).lowercase()}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (!isPaid && days < 0) Danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (!isPaid && days < 0) adaptiveDangerColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -187,10 +179,12 @@ private fun BillEditorSheet(
     onAddCustomCategory: (CustomCategory) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (RecurringBill) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onMarkPaidOnly: (RecurringBill) -> Unit
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(initial?.name ?: "") }
-    var amount by remember { mutableStateOf(initial?.amount?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
+    var amount by remember { mutableStateOf(initial?.amount?.let(MoneyInput::format) ?: "") }
     var frequency by remember { mutableStateOf(initial?.frequency ?: "monthly") }
     var dueDay by remember { mutableStateOf((initial?.dueDay ?: Calendar.getInstance().get(Calendar.DAY_OF_MONTH)).toString()) }
     var dueMonth by remember { mutableIntStateOf(initial?.dueMonth ?: (Calendar.getInstance().get(Calendar.MONTH) + 1)) }
@@ -198,10 +192,10 @@ private fun BillEditorSheet(
     var remind by remember { mutableIntStateOf(initial?.remindDaysBefore ?: 2) }
     var showNewCatSheet by remember { mutableStateOf(false) }
 
-    val amountVal = amount.toDoubleOrNull()
+    val amountVal = MoneyInput.parse(amount)
     val dayVal = dueDay.toIntOrNull()
     val nameError = name.isBlank()
-    val amountError = amountVal == null || amountVal <= 0
+    val amountError = amountVal == null
     val dayError = dayVal == null || dayVal !in 1..31
     var triedSave by remember { mutableStateOf(false) }
 
@@ -223,7 +217,7 @@ private fun BillEditorSheet(
                         SuggestionChip(
                             onClick = {
                                 name = t.name
-                                amount = if (t.amount % 1.0 == 0.0) t.amount.toInt().toString() else t.amount.toString()
+                                amount = MoneyInput.format(t.amount)
                                 category = t.category
                             },
                             label = { Text(t.name) },
@@ -246,7 +240,7 @@ private fun BillEditorSheet(
             )
             OutlinedTextField(
                 value = amount,
-                onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                onValueChange = { amount = MoneyInput.sanitize(it) },
                 label = { Text("Amount (RM)") },
                 isError = triedSave && amountError,
                 supportingText = if (triedSave && amountError) {{ Text("Enter an amount above 0") }} else null,
@@ -339,8 +333,13 @@ private fun BillEditorSheet(
             ) { Text(if (initial == null) "Add bill" else "Save changes") }
 
             if (initial != null) {
+                if (!initial.isPaidThisPeriod()) {
+                    OutlinedButton(onClick = { onMarkPaidOnly(initial) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text("Mark paid without adding an entry")
+                    }
+                }
                 OutlinedButton(
-                    onClick = { onDelete(initial.id) },
+                    onClick = { confirmDelete = true },
                     shape = CircleShape,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -353,8 +352,21 @@ private fun BillEditorSheet(
         }
     }
 
+    if (confirmDelete && initial != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${initial.name}?") },
+            text = { Text("Reminders for this bill stop. Payments you already added stay.") },
+            confirmButton = {
+                TextButton(onClick = { onDelete(initial.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
+
     if (showNewCatSheet) {
         CustomCategorySheet(
+            existing = customCategories,
             onDismiss = { showNewCatSheet = false },
             onSave = { newCat ->
                 onAddCustomCategory(newCat)
