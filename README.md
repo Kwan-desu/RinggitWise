@@ -56,7 +56,8 @@ Sample data.
 - Progress towards each savings goal.
 
 ### 6. Look, backup and updates
-- Dark, light and system themes, optional Material You colours, and a home-screen widget.
+- Dark, light and system themes, and a home-screen widget.
+- Seasonal themes for Chinese New Year, Christmas, Hari Raya and Deepavali, with moving decorations. Turn one on in Settings, Appearance.
 - Export to CSV, or back up and restore. Restoring can be undone.
 - Checks GitHub Releases for new versions.
 

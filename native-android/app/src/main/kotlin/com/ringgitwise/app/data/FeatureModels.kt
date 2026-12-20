@@ -54,7 +54,8 @@ data class BackupBundle(
     val customCategories: List<CustomCategory> = emptyList(),
     val app: String = "RinggitWise",
     val duitNowInfo: String? = null,
-    val themeMode: String? = null
+    val themeMode: String? = null,
+    val seasonalTheme: String? = null
 )
 
 val GOAL_COLORS = listOf("#10B981", "#38BDF8", "#A78BFA", "#F59E0B", "#F43F5E", "#EC4899", "#14B8A6", "#84CC16")

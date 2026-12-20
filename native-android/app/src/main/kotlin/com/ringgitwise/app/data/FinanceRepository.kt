@@ -127,6 +127,10 @@ class FinanceRepository(private val context: Context) {
     private val _themeMode = MutableStateFlow(prefs.getString("theme_mode", "dark") ?: "dark")
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
+    // Festive look on top of the appearance, or "off"
+    private val _seasonalTheme = MutableStateFlow(prefs.getString("seasonal_theme", "off") ?: "off")
+    val seasonalTheme: StateFlow<String> = _seasonalTheme.asStateFlow()
+
     // Bill due-date reminder notifications
     private val _billRemindersEnabled = MutableStateFlow(prefs.getBoolean("bill_reminders_enabled", true))
     val billRemindersEnabled: StateFlow<Boolean> = _billRemindersEnabled.asStateFlow()
@@ -892,6 +896,11 @@ $ledgerContext
         WidgetBridge.requestRefresh(context)
     }
 
+    fun setSeasonalTheme(key: String) {
+        _seasonalTheme.value = key
+        prefs.edit().putString("seasonal_theme", key).apply()
+    }
+
     fun setBillRemindersEnabled(enabled: Boolean) {
         _billRemindersEnabled.value = enabled
         prefs.edit().putBoolean("bill_reminders_enabled", enabled).apply()
@@ -987,7 +996,8 @@ $ledgerContext
             goals = _goals.value,
             customCategories = _customCategories.value,
             duitNowInfo = _userDuitNowInfo.value,
-            themeMode = _themeMode.value
+            themeMode = _themeMode.value,
+            seasonalTheme = _seasonalTheme.value
         )
         return backupJson.encodeToString(bundle)
     }
@@ -1024,6 +1034,7 @@ $ledgerContext
         updateBudget(bundle.monthlyBudget)
         bundle.duitNowInfo?.let(::setDuitNowInfo)
         bundle.themeMode?.let(::setThemeMode)
+        bundle.seasonalTheme?.let(::setSeasonalTheme)
     }
 }
 
