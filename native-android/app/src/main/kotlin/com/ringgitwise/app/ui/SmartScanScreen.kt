@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
@@ -39,10 +41,15 @@ private const val MAX_PDF_BYTES = 12 * 1024 * 1024
 /** A new entry to add, or a [change] to an entry that is already saved ([tx]). */
 private data class Found(val tx: Transaction, val change: GeminiProposedAction? = null, val duplicate: Boolean = false)
 
-private class ScanResult(val found: List<Found>, val message: String? = null, val recognisedText: String = "")
+private class ScanResult(val found: List<Found>, val message: String? = null, val recognisedText: String = "", val model: String = "")
 
 /** Text that asks for something, rather than listing payments. */
-private val COMMAND = Regex("""^\s*(delete|remove|change|update|edit|fix|rename|move|show|how|what|which|when|buang|padam|tukar|ubah|berapa)\b|\?\s*$""", RegexOption.IGNORE_CASE)
+private val COMMAND = Regex("""^\s*(delete|remove|change|update|edit|fix|rename|move|show|how|what|which|when|why|who|did|do|does|am|is|are|can|compare|summari[sz]e|buang|padam|tukar|ubah|berapa|kenapa|siapa|mana)\b|\?\s*$""", RegexOption.IGNORE_CASE)
+
+/** A sentence about spending, which Gemini reads better than the phone does. */
+private val SENTENCE = Regex("""\b(add|bought|buy|paid|helped|yesterday|tolong|beli|bayar|belanja|semalam)\b""", RegexOption.IGNORE_CASE)
+
+private val QUESTIONS = listOf("How much did I spend this month?", "Where can I cut down?", "Who still owes me?", "Compare this month with last month")
 
 @Composable
 fun SmartScanScreen(
@@ -52,6 +59,7 @@ fun SmartScanScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     DisposableEffect(recognizer) { onDispose { recognizer.close() } }
 
@@ -61,6 +69,7 @@ fun SmartScanScreen(
     var busy by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var needsKey by remember { mutableStateOf(false) }
+    var answeredBy by remember { mutableStateOf("") }
     var recognised by remember { mutableStateOf("") }
     var showRecognised by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<Found>>(emptyList()) }
@@ -80,7 +89,7 @@ fun SmartScanScreen(
         val matched = changes.mapNotNull { a -> repository.targetOf(a)?.let { Found(it, a) } }
         val missed = changes.size - matched.size
         val note = res.summary.trim() + if (missed > 0) "\n$missed ${if (missed == 1) "change" else "changes"} skipped because the entry wasn't found." else ""
-        return ScanResult(adds + matched, note.trim().ifEmpty { null })
+        return ScanResult(adds + matched, note.trim().ifEmpty { null }, model = res.model)
     }
 
     fun run(label: String, work: suspend () -> ScanResult) {
@@ -89,11 +98,13 @@ fun SmartScanScreen(
             message = null
             needsKey = false
             recognised = ""
+            answeredBy = ""
             found = emptyList()
             try {
                 val result = work()
                 found = result.found
                 recognised = result.recognisedText
+                answeredBy = result.model
                 message = result.message ?: if (result.found.isEmpty()) "No payments found" else null
             } catch (e: CancellationException) {
                 throw e
@@ -125,7 +136,7 @@ fun SmartScanScreen(
         val offline = readOnPhone(uri)
         // Say why Gemini was not used, instead of quietly giving a weaker result
         if (res.success) offline
-        else ScanResult(offline.found, "Gemini couldn't read it, so this was read on your phone. ${res.errorMessage.orEmpty().take(160)}", offline.recognisedText)
+        else ScanResult(offline.found, "This was read on your phone instead. ${res.errorMessage.orEmpty()}", offline.recognisedText)
     }
 
     fun readPdf(uri: Uri) {
@@ -150,11 +161,13 @@ fun SmartScanScreen(
             } ?: return@run ScanResult(emptyList(), "Couldn't open that file")
             if (bytes.size > MAX_PDF_BYTES) return@run ScanResult(emptyList(), "That PDF is over 12 MB. Try a shorter statement.")
             val res = repository.callGemini("Extract every transaction from this bank or eWallet statement.", bytes, "application/pdf")
-            if (res.success) fromGemini(res) else ScanResult(emptyList(), "Gemini couldn't read it. ${res.errorMessage.orEmpty().take(160)}")
+            if (res.success) fromGemini(res) else ScanResult(emptyList(), res.errorMessage)
         }
     }
 
     fun readText() {
+        // Closes the keyboard, which would cover the answer
+        focus.clearFocus()
         val raw = text.trim()
         val command = COMMAND.containsMatchIn(raw)
         if (command && !hasGemini) {
@@ -162,12 +175,13 @@ fun SmartScanScreen(
             needsKey = true
             return
         }
-        run("Reading the text") {
+        run(if (command) "Working it out" else "Reading the text") {
             val offline = if (command) emptyList() else StatementParser.parseFinancialText(raw)
-            if (offline.isNotEmpty()) return@run ScanResult(review(offline.map { if (it.note == "Scanned via OCR") it.copy(note = "") else it }))
+            val useGemini = hasGemini && (command || offline.size < 2 && SENTENCE.containsMatchIn(raw))
+            if (offline.isNotEmpty() && !useGemini) return@run ScanResult(review(offline.map { if (it.note == "Scanned via OCR") it.copy(note = "") else it }))
             if (!hasGemini) return@run ScanResult(emptyList(), "No payments found. Try \"Mamak lunch RM 14.50\".")
             val res = repository.callGemini(raw, includeLedgerContext = command)
-            if (res.success) fromGemini(res) else ScanResult(emptyList(), "Gemini couldn't read it. ${res.errorMessage.orEmpty().take(160)}")
+            if (res.success) fromGemini(res) else ScanResult(review(offline), res.errorMessage)
         }
     }
 
@@ -192,7 +206,7 @@ fun SmartScanScreen(
         AppCard {
             OutlinedTextField(
                 value = text, onValueChange = { text = it },
-                label = { Text("Type or paste") },
+                label = { Text(if (hasGemini) "Type, paste or ask" else "Type or paste") },
                 placeholder = { Text("Mamak lunch RM 14.50, or lines from a statement") },
                 minLines = 2, maxLines = 6, shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth()
             )
@@ -200,11 +214,15 @@ fun SmartScanScreen(
             Button(
                 onClick = ::readText, enabled = busy == null && text.isNotBlank(),
                 shape = RoundedCornerShape(Radius.button), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            ) { Text("Find payments") }
+            ) { Text(if (COMMAND.containsMatchIn(text)) "Ask Gemini" else "Find payments") }
+        }
+
+        if (hasGemini && busy == null && found.isEmpty()) ChipRow(edge = 0.dp) {
+            QUESTIONS.forEach { q -> SuggestionChip(onClick = { text = q; readText() }, label = { Text(q) }, shape = CircleShape) }
         }
 
         Text(
-            if (hasGemini) "Pictures and PDFs are sent to Google Gemini to be read." else "Pictures are read on your phone and not sent anywhere.",
+            if (hasGemini) "Pictures, PDFs, questions and most sentences you type are sent to Google Gemini." else "Pictures are read on your phone and not sent anywhere.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Space.sm)
         )
 
@@ -216,7 +234,11 @@ fun SmartScanScreen(
         }
         message?.let {
             AppCard {
-                Text(it, style = MaterialTheme.typography.bodyMedium)
+                Text(it, style = MaterialTheme.typography.bodyLarge)
+                if (answeredBy.isNotEmpty()) Text(
+                    "${GeminiModels.nameOf(answeredBy)}. It can make mistakes, so check anything important.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.sm)
+                )
                 if (needsKey) TextButton(onClick = onOpenSettings) { Text("Add a key in Settings") }
             }
         }

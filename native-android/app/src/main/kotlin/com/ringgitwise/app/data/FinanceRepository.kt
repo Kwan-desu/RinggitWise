@@ -15,12 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,7 +89,10 @@ class FinanceRepository(private val context: Context) {
     }
 
     private val _geminiModel: MutableStateFlow<String> = run {
-        MutableStateFlow(GeminiModels.current(prefs.getString("gemini_model", null).orEmpty()))
+        val saved = prefs.getString("gemini_model", null).orEmpty()
+        val model = if (prefs.getBoolean("gemini_helium_offered", false)) GeminiModels.current(saved) else GeminiModels.upgraded(saved)
+        prefs.edit().putBoolean("gemini_helium_offered", true).putString("gemini_model", model).apply()
+        MutableStateFlow(model)
     }
     val geminiModel: StateFlow<String> = _geminiModel.asStateFlow()
 
@@ -273,239 +272,46 @@ class FinanceRepository(private val context: Context) {
         prefs.edit().putString("gemini_model", cleaned).apply()
     }
 
-    suspend fun testGeminiApiKey(key: String, model: String): Result<String> = withContext(Dispatchers.IO) {
-        val apiKey = key.trim()
-        if (apiKey.isEmpty()) return@withContext Result.failure(Exception("API Key cannot be blank"))
-        val selectedModel = model.trim().ifBlank { GeminiModels.DEFAULT }
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent"
+    private val gemini = GeminiClient()
 
+    private fun categoryNames() = CategoryRegistry.allCategories(_customCategories.value).map { it.name }.distinct()
+
+    private fun todayIso() = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
+
+    /** Reads a made-up payment, so a pass means scanning really works with this key and model. */
+    suspend fun testGeminiApiKey(key: String, model: String): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val url = URL(endpoint)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 30000
-                readTimeout = 30000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("x-goog-api-key", apiKey)
+            val answer = gemini.ask(key.trim(), model.trim().ifBlank { GeminiModels.DEFAULT }, fallback = false) { m ->
+                GeminiClient.request(m, GeminiLedger.readingInstructions(todayIso()), "Nasi lemak RM 5.50", GeminiLedger.schema(categoryNames()), "LOW")
             }
-            val testPayload = """{"contents":[{"parts":[{"text":"Hello, test connection."}]}]}"""
-            conn.outputStream.use { it.write(testPayload.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            if (code in 200..299) {
-                Result.success("Connected to $selectedModel successfully!")
-            } else {
-                val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-                Result.failure(Exception("HTTP $code: $err"))
-            }
-        } catch (e: Exception) {
+            GeminiLedger.parse(answer, addOnly = true)
+            Result.success("${GeminiModels.nameOf(answer.model)} works")
+        } catch (e: GeminiException) {
             Result.failure(e)
         }
     }
 
+    /** Reads payments from a file or text. With [includeLedgerContext], answers questions and proposes changes instead. */
     suspend fun callGemini(
         prompt: String,
         fileBytes: ByteArray? = null,
         mimeType: String? = null,
         includeLedgerContext: Boolean = false
     ): GeminiExecutionResult = withContext(Dispatchers.IO) {
-        val apiKey = _geminiApiKey.value.trim()
-        if (apiKey.isEmpty()) {
-            return@withContext GeminiExecutionResult(
-                success = false,
-                summary = "Please enter your free Google Gemini API key in Settings to use the AI Assistant.",
-                errorMessage = "API key not configured"
-            )
-        }
-
-        val rawModel = _geminiModel.value.trim()
-        val model = rawModel.ifBlank { GeminiModels.DEFAULT }
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
-
+        val key = _geminiApiKey.value.trim()
+        if (key.isEmpty()) return@withContext GeminiExecutionResult(success = false, summary = "", errorMessage = "Add a Gemini key in Settings first.")
         try {
-            val recentTxs = _transactions.value.take(40)
-            val ledgerContext = if (includeLedgerContext && recentTxs.isNotEmpty()) {
-                val sample = recentTxs.joinToString("\n") {
-                    "- [ID: ${it.id}] ${it.date} ${it.time}: ${it.title} (${it.type}) RM ${String.format(Locale.US, "%.2f", it.amount)} [Cat: ${it.category}]"
-                }
-                "\n\nCURRENT RECENT TRANSACTIONS IN USER'S LOCAL LEDGER (use targetId matching the ID when user requests deleting or editing an existing transaction):\n$sample"
-            } else ""
-
-            val supportedCategoriesList = CategoryRegistry.allCategories(_customCategories.value)
-                .joinToString("\n") { "- ${it.name}" }
-
-            val systemInstruction = """
-You are RinggitWise AI, an expert Malaysian personal finance assistant.
-Today's date is ${SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())}.
-
-Supported Malaysian expense categories (including user's custom categories):
-$supportedCategoriesList
-
-TASK & CAPABILITIES:
-1. When given an image, receipt photo, bank statement screenshot, or PDF document (e.g. Touch 'n Go eWallet, Maybank MAE, CIMB, Bank Islam, RHB, Public Bank, APSpace / student card):
-   - Extract ALL distinct financial transactions found.
-   - For each transaction, create an action with actionType="ADD".
-   - Extract title (clean store/merchant name), amount (positive float e.g. 15.50), type ("debit" for expenses, "credit" for income/refund/transfer in, "transfer" for reloading the user's own eWallet), category (best match from supported categories), date (YYYY-MM-DD), time (HH:mm:ss if present), and payment method (e.g. "DuitNow QR", "TNG eWallet", "Debit Card", etc.).
-2. When given natural language user requests (e.g., "Add RM 12 for chicken rice", "I helped Ah Ming buy Starbucks RM 15.50", "Tolong beli lunch for Sarah RM 12", "Delete my Spotify payment", "Update yesterday's Grab to RM 18", "How much have I spent on food?"):
-   - For additions: actionType="ADD"
-   - When user mentions helping someone buy, buying on behalf of a friend/colleague/family (e.g. "helped Ah Ming buy", "tolong beli for Sarah", "claim from boss"):
-     Set category="Tolong Beli (Help Buy)", isHelpBuy=true, and extract claimRecipient with the person's name (e.g. "Ah Ming", "Sarah").
-   - For deletions: actionType="DELETE" and set targetId matching the transaction ID from the ledger context
-   - For updates/corrections: actionType="UPDATE" and set targetId with updated fields
-   - For questions / advice: actionType="MESSAGE" with no modifications
-3. OUTPUT REQUIREMENT:
-You MUST respond ONLY with a valid JSON object matching this exact structure:
-{
-  "summary": "Clear, friendly explanation in Malaysian English of what was detected or actioned",
-  "actions": [
-    {
-      "actionType": "ADD" or "DELETE" or "UPDATE" or "MESSAGE",
-      "title": "Merchant / Description",
-      "amount": 0.0,
-      "type": "debit", "credit" or "transfer",
-      "category": "Mamak & Dining",
-      "method": "DuitNow QR",
-      "date": "YYYY-MM-DD",
-      "time": "HH:mm:ss",
-      "targetId": "",
-      "note": "",
-      "explanation": "Brief reason",
-      "isHelpBuy": false,
-      "claimRecipient": ""
-    }
-  ]
-}
-$ledgerContext
-""".trimIndent()
-
-            val requestJson = JSONObject()
-            val contentsArray = JSONArray()
-            val contentObj = JSONObject()
-            val partsArray = JSONArray()
-
-            // Text prompt
-            val fullPrompt = "$systemInstruction\n\nUSER REQUEST / INPUT:\n$prompt"
-            val textPart = JSONObject().apply {
-                put("text", fullPrompt)
+            val instructions =
+                if (includeLedgerContext) GeminiLedger.askingInstructions(todayIso(), GeminiLedger.ledger(_transactions.value, _monthlyBudget.value))
+                else GeminiLedger.readingInstructions(todayIso())
+            val file = if (fileBytes != null && mimeType != null) mimeType to Base64.encodeToString(fileBytes, Base64.NO_WRAP) else null
+            val schema = GeminiLedger.schema(categoryNames())
+            val answer = gemini.ask(key, _geminiModel.value.ifBlank { GeminiModels.DEFAULT }) { m ->
+                GeminiClient.request(m, instructions, prompt, schema, thinking = if (includeLedgerContext) "MEDIUM" else "LOW", file = file)
             }
-            partsArray.put(textPart)
-
-            // File attachment (PDF or Image)
-            if (fileBytes != null && mimeType != null) {
-                val base64Data = Base64.encodeToString(fileBytes, Base64.NO_WRAP)
-                val inlineDataObj = JSONObject().apply {
-                    put("mime_type", mimeType)
-                    put("data", base64Data)
-                }
-                val filePart = JSONObject().apply {
-                    put("inline_data", inlineDataObj)
-                }
-                partsArray.put(filePart)
-            }
-
-            contentObj.put("parts", partsArray)
-            contentsArray.put(contentObj)
-            requestJson.put("contents", contentsArray)
-
-            val genConfig = JSONObject().apply {
-                put("responseMimeType", "application/json")
-            }
-            requestJson.put("generationConfig", genConfig)
-
-            val url = URL(endpoint)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 30000
-                readTimeout = 60000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("x-goog-api-key", apiKey)
-            }
-
-            val postBytes = requestJson.toString().toByteArray(Charsets.UTF_8)
-            conn.outputStream.use { it.write(postBytes) }
-
-            val responseCode = conn.responseCode
-            val responseBody = if (responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $responseCode"
-                throw Exception("Gemini API Error ($responseCode): $err")
-            }
-
-            val rootObj = JSONObject(responseBody)
-            val candidates = rootObj.optJSONArray("candidates")
-            if (candidates == null || candidates.length() == 0) {
-                return@withContext GeminiExecutionResult(
-                    success = false,
-                    summary = "Gemini returned no response.",
-                    rawResponse = responseBody,
-                    errorMessage = "Empty candidates"
-                )
-            }
-
-            val firstCandidate = candidates.getJSONObject(0)
-            val contentRes = firstCandidate.optJSONObject("content")
-            val partsRes = contentRes?.optJSONArray("parts")
-            val textRes = partsRes?.optJSONObject(0)?.optString("text") ?: ""
-
-            val cleanJson = textRes.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-            val parsedJson = JSONObject(cleanJson)
-
-            val summary = parsedJson.optString("summary", "Processed successfully.")
-            val actionsArray = parsedJson.optJSONArray("actions")
-            val actionsList = mutableListOf<GeminiProposedAction>()
-
-            if (actionsArray != null) {
-                for (i in 0 until actionsArray.length()) {
-                    val act = actionsArray.getJSONObject(i)
-                    val actionType = act.optString("actionType", "ADD").uppercase()
-                    val title = act.optString("title", "")
-                    val amount = act.optDouble("amount", 0.0).takeIf { it.isFinite() && it >= 0 } ?: 0.0
-                    val type = act.optString("type", "debit")
-                    val cat = act.optString("category", "")
-                    val method = act.optString("method", "DuitNow QR")
-                    val date = act.optString("date", "")
-                    val time = act.optString("time", "")
-                    val targetId = act.optString("targetId", "")
-                    val note = act.optString("note", "")
-                    val explanation = act.optString("explanation", "")
-                    val isHelpBuy = act.optBoolean("isHelpBuy", false) || cat.contains("Tolong Beli", ignoreCase = true)
-                    val claimRecipient = act.optString("claimRecipient", "")
-
-                    actionsList.add(
-                        GeminiProposedAction(
-                            actionType = actionType,
-                            title = title,
-                            amount = amount,
-                            type = type,
-                            category = cat,
-                            method = method,
-                            date = date,
-                            time = time,
-                            note = note,
-                            targetId = targetId,
-                            explanation = explanation,
-                            isHelpBuy = isHelpBuy,
-                            claimRecipient = claimRecipient
-                        )
-                    )
-                }
-            }
-
-            GeminiExecutionResult(
-                success = true,
-                summary = summary,
-                actions = actionsList,
-                rawResponse = textRes
-            )
-        } catch (e: Exception) {
-            GeminiExecutionResult(
-                success = false,
-                summary = "Error contacting Gemini: ${e.message}",
-                errorMessage = e.message ?: "Unknown error",
-                rawResponse = e.stackTraceToString()
-            )
+            GeminiLedger.parse(answer, addOnly = !includeLedgerContext)
+        } catch (e: GeminiException) {
+            GeminiExecutionResult(success = false, summary = "", errorMessage = e.message)
         }
     }
 
@@ -516,7 +322,7 @@ $ledgerContext
         amount = action.amount,
         type = action.type.lowercase().takeIf { it in setOf("debit", "credit", "transfer") } ?: "debit",
         category = action.category.ifBlank { CATEGORY_OTHER },
-        method = action.method.ifBlank { "DuitNow QR" },
+        method = action.method.ifBlank { lastMethod },
         note = action.note,
         isHelpBuy = action.isHelpBuy || action.category.contains("Tolong Beli", ignoreCase = true),
         claimRecipient = action.claimRecipient
@@ -536,7 +342,7 @@ $ledgerContext
                 title = a.title.ifBlank { tx.title },
                 amount = if (a.amount > 0) a.amount else tx.amount,
                 category = a.category.ifBlank { tx.category },
-                date = a.date.ifBlank { tx.date },
+                date = a.date.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }?.let(StatementParser::normalizeDate) ?: tx.date,
                 time = a.time.ifBlank { tx.time },
                 isHelpBuy = a.isHelpBuy || tx.isHelpBuy,
                 claimRecipient = a.claimRecipient.ifBlank { tx.claimRecipient }
@@ -1025,16 +831,6 @@ $ledgerContext
         bundle.duitNowInfo?.let(::setDuitNowInfo)
         bundle.themeMode?.let(::setThemeMode)
     }
-}
-
-object GeminiModels {
-    const val DEFAULT = "gemini-3.5-flash-lite"
-    val SUGGESTED = listOf(DEFAULT, "gemini-3.6-flash", "gemini-3.8-flash")
-
-    /** Google shut these down, so a saved choice moves to the current default. */
-    private val RETIRED = Regex("""gemini-(1\..*|2\.0.*|2\.5-(flash|pro))""")
-
-    fun current(saved: String): String = saved.trim().takeIf { it.isNotEmpty() && !RETIRED.matches(it) } ?: DEFAULT
 }
 
 /** Cameras save photos sideways with a note on how to turn them. */
