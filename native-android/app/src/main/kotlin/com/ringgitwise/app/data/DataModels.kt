@@ -119,7 +119,7 @@ object CategoryRegistry {
 
 @Serializable
 data class GeminiProposedAction(
-    val actionType: String, // "ADD", "DELETE", "UPDATE", "MESSAGE"
+    val actionType: String, // "ADD", "DELETE", "UPDATE"
     val title: String = "",
     val amount: Double = 0.0,
     val type: String = "debit", // "debit" or "credit"
@@ -129,7 +129,6 @@ data class GeminiProposedAction(
     val time: String = "",
     val note: String = "",
     val targetId: String = "", // for delete/update
-    val explanation: String = "",
     val isHelpBuy: Boolean = false,
     val claimRecipient: String = ""
 )
@@ -140,7 +139,8 @@ data class GeminiExecutionResult(
     val summary: String,
     val actions: List<GeminiProposedAction> = emptyList(),
     val rawResponse: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val model: String = "" // the one that answered, which can be the backup
 )
 
 /** Where an entry goes when nothing in it suggests a category. */

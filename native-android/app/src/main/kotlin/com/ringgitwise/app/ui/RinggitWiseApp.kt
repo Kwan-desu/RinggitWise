@@ -255,7 +255,7 @@ fun RinggitWiseApp(
                                 openActivity()
                                 adds.maxOfOrNull { it.date.take(7) }?.let(repository::selectMonth)
                                 val count = adds.size + changes.size
-                                undoable("$count ${if (count == 1) "entry" else "entries"} saved") {
+                                undoable(if (changes.isEmpty()) "$count ${if (count == 1) "entry" else "entries"} saved" else "$count ${if (count == 1) "change" else "changes"} made") {
                                     repository.deleteTransactions((adds + before).mapTo(HashSet()) { it.id })
                                     repository.restoreTransactions(before)
                                 }

@@ -47,7 +47,8 @@ Sample data.
 - Tag what you paid for family or friends, share the total over WhatsApp, and mark it as paid back.
 
 ### 4. Smart Scan and payment notifications
-- **Smart Scan:** camera, gallery, PDF or pasted text. Pictures and text can be read on the phone. PDFs need your own Gemini key (default model `gemini-3.5-flash-lite`, changeable in Settings).
+- **Smart Scan:** camera, gallery, PDF or pasted text. Pictures and text can be read on the phone. PDFs need your own Gemini key.
+- **Gemini (optional):** uses Gemini Helium, with Gemini Hydrogen as the backup when Helium is busy or at its limit. Ask questions such as "How much did I spend this month?" or describe a change, and check it before it is saved. The model can be changed in Settings. With a free key, Google may use what you send to improve its products.
 - **Payment notifications (opt-in, read on the phone):** finds payments in notifications from Samsung Wallet, Google Wallet, Malaysian eWallets and banks. They can be saved automatically or wait for you to check them. One payment reported by both a wallet and a bank is saved once.
 - **Automation:** save a payment from Samsung Modes and Routines, Tasker, MacroDroid, the app shortcut or the share menu.
 
