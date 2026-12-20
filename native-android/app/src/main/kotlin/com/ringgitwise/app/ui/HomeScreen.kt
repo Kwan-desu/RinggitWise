@@ -1,10 +1,15 @@
 package com.ringgitwise.app.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -20,14 +25,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
+import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** Colour for budget usage: calm under 75%, amber up to 100%, red when over. */
 @Composable
@@ -71,12 +87,12 @@ fun HomeScreen(
         bills.filter { it.isActive && !it.isPaidThisPeriod() }.sortedBy { it.daysUntilDue() }.take(3)
     }
 
+    val scroll = rememberScrollState()
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Space.sm, bottom = Space.xxl),
+        modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = Space.sm, bottom = Space.xxl),
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        // Runs to the screen edges so the next card can be seen and swiped in
-        SpendingCards(month, today, monthEntries, monthlyBudget, todaySpent, onEditBudget, onOpenService)
+        SpendingDeck(scroll, month, today, monthEntries, monthlyBudget, todaySpent, onEditBudget, onOpenService)
 
         Column(Modifier.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -174,9 +190,17 @@ fun spendByService(entries: List<Transaction>, today: String): List<ServiceSpend
 
 private fun payments(count: Int) = "$count ${if (count == 1) "payment" else "payments"}"
 
-/** The month's total, then one card to swipe to for each payment method used. */
+/** How far each card behind shows below the one in front of it. */
+private val DeckPeek = 10.dp
+private const val DECK_BEHIND = 2
+
+/**
+ * The month's total on top of a deck with one card per payment method. Swiping up tips the front
+ * card back and away while the next one springs forward. Past the last card the page scrolls on.
+ */
 @Composable
-private fun SpendingCards(
+private fun SpendingDeck(
+    scroll: ScrollState,
     month: String,
     today: String,
     entries: List<Transaction>,
@@ -188,27 +212,109 @@ private fun SpendingCards(
     val services = remember(entries, today) { spendByService(entries, today) }
     val total = services.sumOf { it.amount }
     val pager = rememberPagerState { services.size + 1 }
-    val density = LocalDensity.current
-    // Every card is as tall as the tallest, so nothing below moves while swiping
-    var tallest by remember(month, density) { mutableIntStateOf(0) }
-    val card = Modifier.fillMaxWidth().onSizeChanged { tallest = maxOf(tallest, it.height) }.heightIn(min = with(density) { tallest.toDp() })
+    val scope = rememberCoroutineScope()
+    val peek = DeckPeek * minOf(services.size, DECK_BEHIND)
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        HorizontalPager(
-            state = pager,
-            contentPadding = PaddingValues(horizontal = Space.lg),
-            pageSpacing = Space.sm,
-            verticalAlignment = Alignment.Top,
-            key = { if (it == 0) "total" else services[it - 1].brand.id }
-        ) { page ->
-            if (page == 0) MonthHero(month, today, total, services.sumOf { it.payments }, budget, todaySpent, onEditBudget, card)
-            else services[page - 1].let { ServiceHero(it, month, today, total, card) { onOpenService(it.brand) } }
+    // Swiping down brings the page back to the top before it turns back a card
+    val pageFirst = remember(scroll, scope) {
+        object : NestedScrollConnection {
+            private var pulledPage = false
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y < 0) pulledPage = false
+                if (available.y <= 0 || scroll.value == 0) return Offset.Zero
+                pulledPage = true
+                return Offset(0f, -scroll.dispatchRawDelta(-available.y))
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!pulledPage || available.y < 0) return Velocity.Zero
+                pulledPage = false
+                scope.launch { scroll.animateScrollTo(0) }
+                return available
+            }
         }
-        if (services.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    }
+
+    @Composable
+    fun Card(page: Int, modifier: Modifier, barFill: () -> Float, front: Boolean) {
+        if (page == 0) MonthHero(month, today, total, services.sumOf { it.payments }, budget, todaySpent, onEditBudget, modifier, barFill)
+        else services.getOrNull(page - 1)?.let { service ->
+            ServiceHero(service, month, today, total, modifier, barFill) {
+                if (front) onOpenService(service.brand) else scope.launch { pager.animateScrollToPage(page) }
+            }
+        }
+    }
+
+    Box {
+        Layout(
+            contents = listOf(
+                // Only measured, never shown: makes every card as tall as the tallest
+                { repeat(services.size + 1) { Card(it, Modifier.fillMaxWidth(), { 1f }, front = false) } },
+                {
+                    VerticalPager(
+                        state = pager,
+                        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = peek),
+                        beyondViewportPageCount = DECK_BEHIND + 1,
+                        flingBehavior = PagerDefaults.flingBehavior(
+                            pager, snapAnimationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+                        ),
+                        key = { if (it == 0) "total" else services[it - 1].brand.id },
+                        modifier = Modifier.nestedScroll(pageFirst)
+                    ) { page ->
+                        // Below 0 the card waits in the deck, at 0 it is in front, at 1 it has left
+                        fun position() = pager.currentPage - page + pager.currentPageOffsetFraction
+                        val front = page == pager.currentPage
+                        Box(
+                            Modifier
+                                .zIndex(-page.toFloat())
+                                .graphicsLayer {
+                                    val at = position()
+                                    if (at <= 0f) {
+                                        val behind = -at
+                                        transformOrigin = TransformOrigin(0.5f, 1f)
+                                        translationY = -behind * size.height + behind * DeckPeek.toPx()
+                                        scaleX = 1f - 0.06f * behind
+                                        scaleY = scaleX
+                                        alpha = (DECK_BEHIND + 1 - behind).coerceIn(0f, 1f)
+                                    } else if (at >= 1f) {
+                                        // Gone: no tilt, as a tilted card could still catch taps meant for the front one
+                                        alpha = 0f
+                                    } else {
+                                        val away = at
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                        translationY = at * size.height * 0.1f
+                                        rotationX = 50f * away
+                                        cameraDistance = 14f * density
+                                        scaleX = 1f - 0.1f * away
+                                        scaleY = scaleX
+                                        // Solid until it has nearly left, so two cards' text never mixes
+                                        alpha = ((1f - away) / 0.25f).coerceIn(0f, 1f)
+                                    }
+                                }
+                                .then(if (front) Modifier else Modifier.clearAndSetSemantics {})
+                        ) { Card(page, Modifier.fillMaxSize(), { 1f - position().absoluteValue.coerceAtMost(1f) }, front) }
+                    }
+                }
+            )
+        ) { (sizers, deck), constraints ->
+            val width = constraints.maxWidth
+            val cardWidth = Constraints.fixedWidth(width - (Space.lg * 2).roundToPx())
+            val height = sizers.maxOf { it.measure(cardWidth).height } + peek.roundToPx()
+            val placeable = deck.first().measure(Constraints.fixed(width, height))
+            layout(width, height) { placeable.place(0, 0) }
+        }
+        if (services.isNotEmpty()) Column(
+            Modifier.align(Alignment.CenterEnd).width(Space.lg).padding(bottom = peek),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
             repeat(pager.pageCount) { i ->
                 val here = i == pager.currentPage
+                val length by animateDpAsState(if (here) 16.dp else 5.dp, label = "dot")
                 Box(
-                    Modifier.size(width = if (here) 18.dp else 6.dp, height = 6.dp).clip(CircleShape)
+                    Modifier.size(width = 5.dp, height = length).clip(CircleShape)
                         .background(if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                 )
             }
@@ -217,17 +323,18 @@ private fun SpendingCards(
 }
 
 @Composable
-private fun MonthHero(month: String, today: String, spent: Double, count: Int, budget: Double, todaySpent: Double, onEditBudget: () -> Unit, modifier: Modifier) {
+private fun MonthHero(month: String, today: String, spent: Double, count: Int, budget: Double, todaySpent: Double, onEditBudget: () -> Unit, modifier: Modifier, barFill: () -> Float) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     val fraction = if (budget > 0) (spent / budget).toFloat() else 0f
     val left = budget - spent
-    HeroCard(glassSurfaceColor(MaterialTheme.colorScheme.primaryContainer), ink, modifier) {
+    // Solid even over a wallpaper, or the cards behind would show through
+    HeroCard(MaterialTheme.colorScheme.primaryContainer, ink, modifier) {
         HeroTitle { Text(if (month == "all") "Spent in total" else "Spent in ${formatDisplayMonth(month)}", style = MaterialTheme.typography.titleSmall, color = ink) }
         MoneyText(spent, MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold), color = ink)
         if (month == "all") {
             HeroLine { Text(payments(count), style = MaterialTheme.typography.titleSmall, color = ink) }
         } else {
-            HeroBar(fraction, if (fraction >= 0.75f) budgetColor(fraction) else ink, ink)
+            HeroBar(fraction, if (fraction >= 0.75f) budgetColor(fraction) else ink, ink, barFill)
             HeroLine {
                 Text(
                     if (left >= 0) "${formatRMExact(left)} left of ${formatRMWhole(budget)}" else "${formatRMExact(-left)} over ${formatRMWhole(budget)}",
@@ -253,7 +360,7 @@ private fun MonthHero(month: String, today: String, spent: Double, count: Int, b
 }
 
 @Composable
-private fun ServiceHero(service: ServiceSpend, month: String, today: String, total: Double, modifier: Modifier, onOpen: () -> Unit) {
+private fun ServiceHero(service: ServiceSpend, month: String, today: String, total: Double, modifier: Modifier, barFill: () -> Float, onOpen: () -> Unit) {
     val ink = service.brand.onColor
     val share = if (total > 0) (service.amount / total).toFloat() else 0f
     val percent = (share * 100).roundToInt()
@@ -263,7 +370,7 @@ private fun ServiceHero(service: ServiceSpend, month: String, today: String, tot
             Text(service.brand.name, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         MoneyText(service.amount, MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold), color = ink)
-        if (month != "all") HeroBar(share, ink, ink)
+        if (month != "all") HeroBar(share, ink, ink, barFill)
         HeroLine {
             Text(
                 "${if (percent == 0) "Under 1" else "$percent"}% of spending, ${payments(service.payments)}",
@@ -297,10 +404,10 @@ private fun HeroTitle(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun HeroBar(fraction: Float, color: Color, ink: Color) {
+private fun HeroBar(fraction: Float, color: Color, ink: Color, fill: () -> Float) {
     Spacer(Modifier.height(Space.lg))
     LinearProgressIndicator(
-        progress = { fraction.coerceIn(0f, 1f) },
+        progress = { fraction.coerceIn(0f, 1f) * fill() },
         color = color,
         trackColor = ink.copy(alpha = 0.18f),
         gapSize = 0.dp,
