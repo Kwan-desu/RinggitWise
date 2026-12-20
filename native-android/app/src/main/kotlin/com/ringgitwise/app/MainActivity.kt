@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.ringgitwise.app.data.FinanceRepository
 import com.ringgitwise.app.data.WidgetBridge
@@ -42,7 +43,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by repository.themeMode.collectAsState()
-            val season by repository.seasonalTheme.collectAsState()
+            val seasonSetting by repository.seasonalTheme.collectAsState()
+            val today by repository.today.collectAsState()
+            val season = remember(seasonSetting, today) { Season.showing(seasonSetting, today) }
             val systemDark = isSystemInDarkTheme()
             val appTheme = when (themeMode) {
                 "light" -> AppThemeMode.LIGHT
@@ -66,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            RinggitWiseTheme(themeMode = appTheme, season = Season.of(season)) {
+            RinggitWiseTheme(themeMode = appTheme, season = season) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background

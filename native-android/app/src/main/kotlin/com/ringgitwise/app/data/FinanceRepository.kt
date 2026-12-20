@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import com.ringgitwise.app.ui.theme.Season
 import com.ringgitwise.app.notification.AutoCaptureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,8 +127,8 @@ class FinanceRepository(private val context: Context) {
     private val _themeMode = MutableStateFlow(prefs.getString("theme_mode", "dark") ?: "dark")
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
-    // Festive look on top of the appearance, or "off"
-    private val _seasonalTheme = MutableStateFlow(prefs.getString("seasonal_theme", "off") ?: "off")
+    // Festive look on top of the appearance: "auto" (default), "off" or one festival
+    private val _seasonalTheme = MutableStateFlow(Season.startingSetting(prefs.getString("season_setting", null), prefs.getString("seasonal_theme", null)))
     val seasonalTheme: StateFlow<String> = _seasonalTheme.asStateFlow()
 
     // Bill due-date reminder notifications
@@ -704,7 +705,7 @@ class FinanceRepository(private val context: Context) {
 
     fun setSeasonalTheme(key: String) {
         _seasonalTheme.value = key
-        prefs.edit().putString("seasonal_theme", key).apply()
+        prefs.edit().putString("season_setting", key).apply()
     }
 
     fun setBillRemindersEnabled(enabled: Boolean) {

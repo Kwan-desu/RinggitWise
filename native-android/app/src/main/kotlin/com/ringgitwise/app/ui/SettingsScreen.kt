@@ -42,6 +42,7 @@ fun SettingsScreen(
     val savedPayTo by repository.userDuitNowInfo.collectAsState()
     val themeMode by repository.themeMode.collectAsState()
     val season by repository.seasonalTheme.collectAsState()
+    val today by repository.today.collectAsState()
     val hasWallpaper by repository.hasCustomBackground.collectAsState()
     val dim by repository.customBgDim.collectAsState()
     val cardAlpha by repository.cardAlpha.collectAsState()
@@ -74,7 +75,7 @@ fun SettingsScreen(
         SectionHeader("Appearance")
         ThemeModeSelector(themeMode, repository::setThemeMode)
         Text("Seasonal theme", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Space.sm))
-        SeasonSelector(season, repository::setSeasonalTheme)
+        SeasonSelector(season, today, repository::setSeasonalTheme)
         AppCard {
             Text("Wallpaper", style = MaterialTheme.typography.titleMedium)
             Row {

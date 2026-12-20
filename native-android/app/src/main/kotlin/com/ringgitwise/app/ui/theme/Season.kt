@@ -82,8 +82,19 @@ enum class Season(
 
     companion object {
         const val OFF = "off"
+        /** Follows the calendar. */
+        const val AUTO = "auto"
 
-        /** The saved choice, or null for the usual look. */
+        /** What to show on a date for a saved setting. */
+        fun showing(setting: String, today: String): Season? = if (setting == AUTO) SeasonCalendar.on(today) else of(setting)
+
+        /**
+         * Version 1.4.0 only had themes picked by hand. Those now follow the calendar, but someone
+         * who turned them off keeps them off.
+         */
+        fun startingSetting(saved: String?, before: String?): String = saved ?: if (before == OFF) OFF else AUTO
+
+        /** The theme picked by hand, or null. */
         fun of(key: String?): Season? = entries.find { it.key == key }
     }
 }
