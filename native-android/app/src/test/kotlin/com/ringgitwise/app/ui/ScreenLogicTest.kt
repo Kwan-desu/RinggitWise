@@ -42,6 +42,22 @@ class ScreenLogicTest {
         assertEquals("cimb", ServiceBrands.of(tx("a", "2026-12-01").copy(method = "Card", sourceId = "cimb")).id)
     }
 
+    @Test fun spendingCardsSplitTheTotalByPaymentMethod() {
+        val cards = spendByService(
+            listOf(
+                tx("a", "2026-12-20", amount = 10.0).copy(method = "Maybank"),
+                tx("b", "2026-12-19", amount = 5.0).copy(sourceId = "mae"),
+                tx("c", "2026-12-20", amount = 40.0).copy(method = "Touch 'n Go eWallet"),
+                tx("salary", "2026-12-20", amount = 900.0).copy(method = "Maybank", type = "credit"),
+                tx("top up", "2026-12-20", amount = 50.0).copy(method = "CIMB OCTO", type = "transfer")
+            ), "2026-12-20"
+        )
+        assertEquals(listOf("tng", "mae"), cards.map { it.brand.id })
+        assertEquals(listOf(40.0, 15.0), cards.map { it.amount })
+        assertEquals(listOf(1, 2), cards.map { it.payments })
+        assertEquals(10.0, cards[1].today, 0.0)
+    }
+
     @Test fun everyCaptureSourceHasALogoAndMatchesItsApp() {
         PaymentSourceRegistry.sources.forEach { source ->
             val brand = ServiceBrands.forSource(source.id, source.methodLabel)

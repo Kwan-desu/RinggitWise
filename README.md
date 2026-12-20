@@ -2,7 +2,7 @@
 
 Malaysian personal finance app for Android built with Kotlin and Jetpack Compose.
 
-[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.3.0)
+[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.3.1)
 [![Android](https://img.shields.io/badge/Android-7.0%20to%2016%20(API%2024--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
@@ -14,8 +14,8 @@ Built for **Malaysian Ringgit (RM)** tracking. Every payment opens as a **torn-p
 ---
 
 <div align="center">
-  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.3.0/RinggitWise-v1.3.0.apk">
-    <img src="https://img.shields.io/badge/Download_APK-v1.3.0-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
+  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.3.1/RinggitWise-v1.3.1.apk">
+    <img src="https://img.shields.io/badge/Download_APK-v1.3.1-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
   </a>
 </div>
 
@@ -39,6 +39,7 @@ Sample data.
 - Share the receipt as an image. It is marked as a personal record, not proof of payment.
 
 ### 2. Insights
+- Swipe up on the spending card on Home to see each bank, eWallet, card or cash on its own. Tap one to see its payments.
 - One daily spending chart, plus ranked lists of categories and payment methods. Custom categories keep their own icon and colour.
 - Refunds, money in and transfers don't count as spending.
 
@@ -65,7 +66,7 @@ Sample data.
 
 Download the debug APK directly from the latest GitHub release:
 
-- **Latest Release:** [RinggitWise-v1.3.0.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.3.0)
+- **Latest Release:** [RinggitWise-v1.3.1.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.3.1)
 - **Minimum Android:** Android 7.0 (API 24)
 - **Target Android:** Android 16 (API 36)
 
