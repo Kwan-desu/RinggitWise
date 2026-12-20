@@ -140,7 +140,8 @@ data class GeminiExecutionResult(
     val actions: List<GeminiProposedAction> = emptyList(),
     val rawResponse: String = "",
     val errorMessage: String? = null,
-    val model: String = "" // the one that answered, which can be the backup
+    val model: String = "", // the one that answered, which can be the backup
+    val lookedAt: String = "" // which records it was shown, in words
 )
 
 /** Where an entry goes when nothing in it suggests a category. */

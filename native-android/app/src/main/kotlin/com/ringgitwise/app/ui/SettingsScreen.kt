@@ -163,7 +163,7 @@ private fun GeminiCard(repository: FinanceRepository) {
         Text("Optional. Reads PDF statements and difficult photos, and answers questions about your spending.", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Text(
-            "Files and text you scan are sent to Google when a key is saved. If you ask a question or for a change, your monthly totals, who owes you and up to ${GeminiLedger.MAX_ENTRIES} latest entries are sent too. With a free key, Google may use what you send to improve its products. Without a key, scanning stays on your phone.",
+            "Files and text you scan are sent to Google when a key is saved. If you ask a question or for a change, Gemini also gets the totals and entries it looks up to answer. Each answer says what it looked at. With a free key, Google may use what you send to improve its products. Without a key, scanning stays on your phone.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(Space.md))
