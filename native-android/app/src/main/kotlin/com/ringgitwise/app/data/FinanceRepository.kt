@@ -296,25 +296,39 @@ class FinanceRepository(private val context: Context) {
         }
     }
 
-    /** Reads payments from a file or text. With [includeLedgerContext], answers questions and proposes changes instead. */
+    /**
+     * Answers a question or suggests changes. Gemini looks up what it needs through [LedgerTools]
+     * instead of being sent the records.
+     */
+    suspend fun askGemini(question: String, onStep: (String) -> Unit = {}): GeminiExecutionResult = withContext(Dispatchers.IO) {
+        val key = _geminiApiKey.value.trim()
+        if (key.isEmpty()) return@withContext GeminiExecutionResult(success = false, summary = "", errorMessage = "Add a Gemini key in Settings first.")
+        try {
+            val (answer, used) = gemini.chat(key, _geminiModel.value.ifBlank { GeminiModels.DEFAULT }, GeminiLedger.askingInstructions(todayIso()), question, onStep = onStep) {
+                LedgerTools(_transactions.value, _bills.value, _monthlyBudget.value, todayIso(), categoryNames())
+            }
+            GeminiExecutionResult(success = true, summary = answer.text.trim(), actions = used.proposed, rawResponse = answer.text, model = answer.model, lookedAt = used.lookedAt)
+        } catch (e: GeminiException) {
+            GeminiExecutionResult(success = false, summary = "", errorMessage = e.message)
+        }
+    }
+
+    /** Reads payments from a file or text. */
     suspend fun callGemini(
         prompt: String,
         fileBytes: ByteArray? = null,
-        mimeType: String? = null,
-        includeLedgerContext: Boolean = false
+        mimeType: String? = null
     ): GeminiExecutionResult = withContext(Dispatchers.IO) {
         val key = _geminiApiKey.value.trim()
         if (key.isEmpty()) return@withContext GeminiExecutionResult(success = false, summary = "", errorMessage = "Add a Gemini key in Settings first.")
         try {
-            val instructions =
-                if (includeLedgerContext) GeminiLedger.askingInstructions(todayIso(), GeminiLedger.ledger(_transactions.value, _monthlyBudget.value))
-                else GeminiLedger.readingInstructions(todayIso())
+            val instructions = GeminiLedger.readingInstructions(todayIso())
             val file = if (fileBytes != null && mimeType != null) mimeType to Base64.encodeToString(fileBytes, Base64.NO_WRAP) else null
             val schema = GeminiLedger.schema(categoryNames())
             val answer = gemini.ask(key, _geminiModel.value.ifBlank { GeminiModels.DEFAULT }) { m ->
-                GeminiClient.request(m, instructions, prompt, schema, thinking = if (includeLedgerContext) "MEDIUM" else "LOW", file = file)
+                GeminiClient.request(m, instructions, prompt, schema, thinking = "LOW", file = file)
             }
-            GeminiLedger.parse(answer, addOnly = !includeLedgerContext)
+            GeminiLedger.parse(answer, addOnly = true)
         } catch (e: GeminiException) {
             GeminiExecutionResult(success = false, summary = "", errorMessage = e.message)
         }
@@ -347,6 +361,9 @@ class FinanceRepository(private val context: Context) {
                 title = a.title.ifBlank { tx.title },
                 amount = if (a.amount > 0) a.amount else tx.amount,
                 category = a.category.ifBlank { tx.category },
+                method = a.method.ifBlank { tx.method },
+                // The logo follows the captured app, so a corrected method has to let go of it
+                sourceId = if (a.method.isBlank() || a.method.equals(tx.method, true)) tx.sourceId else "",
                 date = a.date.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }?.let(StatementParser::normalizeDate) ?: tx.date,
                 time = a.time.ifBlank { tx.time },
                 isHelpBuy = a.isHelpBuy || tx.isHelpBuy,

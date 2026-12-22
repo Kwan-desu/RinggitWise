@@ -88,17 +88,4 @@ class GeminiTest {
         assertEquals(GeminiModels.HYDROGEN, fromFile.model)
         assertEquals("tx1", GeminiLedger.parse(GeminiAnswer(text, "m"), addOnly = false).actions[1].targetId)
     }
-
-    @Test fun questionsGetExactTotals() {
-        fun tx(id: String, date: String, amount: Double) = Transaction(id = id, title = id, date = date, amount = amount, category = "Groceries", method = "Maybank")
-        val text = GeminiLedger.ledger(
-            List(250) { tx("g$it", "2026-11-05", 2.0) } + tx("dec", "2026-12-01", 40.0) + tx("pay", "2026-12-02", 900.0).copy(type = "credit") +
-                tx("boba", "2026-12-03", 12.0).copy(isHelpBuy = true, claimRecipient = "Mei"), budget = 400.0
-        )
-        assertTrue("2026-12: spent 52.00 in 2 payments, received 900.00" in text)
-        assertTrue("entries past the limit still count", "2026-11: spent 500.00 in 250 payments" in text)
-        assertTrue("MAE by Maybank 52.00" in text)
-        assertTrue("OWED TO THE USER: RM 12.00 (Mei 12.00)" in text)
-        assertEquals(GeminiLedger.MAX_ENTRIES, text.lines().count { " | debit | " in it || " | credit | " in it })
-    }
 }

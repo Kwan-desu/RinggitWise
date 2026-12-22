@@ -41,7 +41,7 @@ private const val MAX_PDF_BYTES = 12 * 1024 * 1024
 /** A new entry to add, or a [change] to an entry that is already saved ([tx]). */
 private data class Found(val tx: Transaction, val change: GeminiProposedAction? = null, val duplicate: Boolean = false)
 
-private class ScanResult(val found: List<Found>, val message: String? = null, val recognisedText: String = "", val model: String = "")
+private class ScanResult(val found: List<Found>, val message: String? = null, val recognisedText: String = "", val model: String = "", val lookedAt: String = "")
 
 /** Text that asks for something, rather than listing payments. */
 private val COMMAND = Regex("""^\s*(delete|remove|change|update|edit|fix|rename|move|show|how|what|which|when|why|who|did|do|does|am|is|are|can|compare|summari[sz]e|buang|padam|tukar|ubah|berapa|kenapa|siapa|mana)\b|\?\s*$""", RegexOption.IGNORE_CASE)
@@ -70,6 +70,7 @@ fun SmartScanScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var needsKey by remember { mutableStateOf(false) }
     var answeredBy by remember { mutableStateOf("") }
+    var lookedAt by remember { mutableStateOf("") }
     var recognised by remember { mutableStateOf("") }
     var showRecognised by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<Found>>(emptyList()) }
@@ -89,7 +90,7 @@ fun SmartScanScreen(
         val matched = changes.mapNotNull { a -> repository.targetOf(a)?.let { Found(it, a) } }
         val missed = changes.size - matched.size
         val note = res.summary.trim() + if (missed > 0) "\n$missed ${if (missed == 1) "change" else "changes"} skipped because the entry wasn't found." else ""
-        return ScanResult(adds + matched, note.trim().ifEmpty { null }, model = res.model)
+        return ScanResult(adds + matched, note.trim().ifEmpty { null }, model = res.model, lookedAt = res.lookedAt)
     }
 
     fun run(label: String, work: suspend () -> ScanResult) {
@@ -99,12 +100,14 @@ fun SmartScanScreen(
             needsKey = false
             recognised = ""
             answeredBy = ""
+            lookedAt = ""
             found = emptyList()
             try {
                 val result = work()
                 found = result.found
                 recognised = result.recognisedText
                 answeredBy = result.model
+                lookedAt = result.lookedAt
                 message = result.message ?: if (result.found.isEmpty()) "No payments found" else null
             } catch (e: CancellationException) {
                 throw e
@@ -180,7 +183,7 @@ fun SmartScanScreen(
             val useGemini = hasGemini && (command || offline.size < 2 && SENTENCE.containsMatchIn(raw))
             if (offline.isNotEmpty() && !useGemini) return@run ScanResult(review(offline.map { if (it.note == "Scanned via OCR") it.copy(note = "") else it }))
             if (!hasGemini) return@run ScanResult(emptyList(), "No payments found. Try \"Mamak lunch RM 14.50\".")
-            val res = repository.callGemini(raw, includeLedgerContext = command)
+            val res = if (command) repository.askGemini(raw) { step -> scope.launch { if (busy != null) busy = step } } else repository.callGemini(raw)
             if (res.success) fromGemini(res) else ScanResult(review(offline), res.errorMessage)
         }
     }
@@ -236,7 +239,7 @@ fun SmartScanScreen(
             AppCard {
                 Text(it, style = MaterialTheme.typography.bodyLarge)
                 if (answeredBy.isNotEmpty()) Text(
-                    "${GeminiModels.nameOf(answeredBy)}. It can make mistakes, so check anything important.",
+                    GeminiModels.nameOf(answeredBy) + (if (lookedAt.isEmpty()) "." else " looked at $lookedAt.") + " It can make mistakes, so check anything important.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.sm)
                 )
                 if (needsKey) TextButton(onClick = onOpenSettings) { Text("Add a key in Settings") }
@@ -322,6 +325,7 @@ private fun describeChange(tx: Transaction, a: GeminiProposedAction): String = "
     a.title.takeIf { it.isNotBlank() && it != tx.title }?.let { "name to $it" },
     a.amount.takeIf { it > 0 && it != tx.amount }?.let { "amount to ${formatRMExact(it)}" },
     a.category.takeIf { it.isNotBlank() && it != tx.category }?.let { "category to $it" },
+    a.method.takeIf { it.isNotBlank() && !it.equals(tx.method, true) }?.let { "paid with $it" },
     a.date.takeIf { it.isNotBlank() && it != tx.date }?.let { "date to ${longDate(it)}" },
     a.claimRecipient.takeIf { it.isNotBlank() && it != tx.claimRecipient }?.let { "bought for $it" }
 ).joinToString(", ").ifEmpty { "no visible difference" }
