@@ -2,7 +2,7 @@
 
 Malaysian personal finance app for Android built with Kotlin and Jetpack Compose.
 
-[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.5.0)
+[![Release](https://img.shields.io/github/v/release/Kwan-desu/RinggitWise?color=10B981&label=Release)](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.6.0)
 [![Android](https://img.shields.io/badge/Android-7.0%20to%2016%20(API%2024--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
@@ -14,8 +14,8 @@ Built for **Malaysian Ringgit (RM)** tracking. Every payment opens as a **torn-p
 ---
 
 <div align="center">
-  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.5.0/RinggitWise-v1.5.0.apk">
-    <img src="https://img.shields.io/badge/Download_APK-v1.5.0-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
+  <a href="https://github.com/Kwan-desu/RinggitWise/releases/download/v1.6.0/RinggitWise-v1.6.0.apk">
+    <img src="https://img.shields.io/badge/Download_APK-v1.6.0-18181B?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
   </a>
 </div>
 
@@ -43,8 +43,12 @@ Sample data.
 - One daily spending chart, plus ranked lists of categories and payment methods. Custom categories keep their own icon and colour.
 - Refunds, money in and transfers don't count as spending.
 
-### 3. Tolong Beli claims
-- Tag what you paid for family or friends, share the total over WhatsApp, and mark it as paid back.
+### 3. Split bills and Tolong Beli claims
+- **Split bill:** share one payment with friends, evenly or by amount. Only your share counts as spending, and the payment stays one entry with one receipt.
+- **Tolong Beli:** tag what you paid for family or friends. It counts as your spending until they pay you back.
+- Ask each person to pay over WhatsApp, and mark them as paid back one by one.
+
+<img src="docs/screenshots/split-and-limits.webp" width="720" alt="Splitting a bill with three friends, its receipt, and category limits on Home" />
 
 ### 4. Smart Scan and payment notifications
 - **Smart Scan:** camera, gallery, PDF or pasted text. Pictures and text can be read on the phone. PDFs need your own Gemini key.
@@ -52,7 +56,8 @@ Sample data.
 - **Payment notifications (opt-in, read on the phone):** finds payments in notifications from Samsung Wallet, Google Wallet, Malaysian eWallets and banks. They can be saved automatically or wait for you to check them. One payment reported by both a wallet and a bank is saved once.
 - **Automation:** save a payment from Samsung Modes and Routines, Tasker, MacroDroid, the app shortcut or the share menu.
 
-### 5. Bills and savings goals
+### 5. Limits, bills and savings goals
+- **Category limits:** set the most you want to spend on a category each month, such as RM 400 for Mamak & Dining. You get an alert at 80% and at the limit, also when a payment is saved in the background.
 - Reminders for recurring bills. A missed bill stays overdue until you mark it as paid.
 - Progress towards each savings goal.
 
@@ -68,7 +73,7 @@ Sample data.
 
 Download the debug APK directly from the latest GitHub release:
 
-- **Latest Release:** [RinggitWise-v1.5.0.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.5.0)
+- **Latest Release:** [RinggitWise-v1.6.0.apk](https://github.com/Kwan-desu/RinggitWise/releases/tag/v1.6.0)
 - **Minimum Android:** Android 7.0 (API 24)
 - **Target Android:** Android 16 (API 36)
 

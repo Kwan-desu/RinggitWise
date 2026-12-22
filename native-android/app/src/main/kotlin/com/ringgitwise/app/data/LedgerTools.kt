@@ -16,7 +16,8 @@ class LedgerTools(
     private val bills: List<RecurringBill>,
     private val budget: Double,
     private val today: String,
-    private val categories: List<String>
+    private val categories: List<String>,
+    private val categoryBudgets: List<CategoryBudget> = emptyList()
 ) {
     class Tool(val name: String, val about: String, val parameters: JsonObject?, val doing: String, val run: (JsonObject) -> JsonObject)
 
@@ -62,7 +63,7 @@ class LedgerTools(
                 field("limit", "integer", "At most $MAX_ENTRIES. Ask only for as many as needed")
             }, "Looking for entries", ::findEntries
         ),
-        Tool("check_budget", "This month's budget: spent, left, and how much can be spent per day.", null, "Checking your budget") { checkBudget() },
+        Tool("check_budget", "This month's budget: spent, left, how much can be spent per day, and the limits set for single categories.", null, "Checking your budget") { checkBudget() },
         Tool("list_bills", "Recurring bills, when each is due and whether it is paid.", null, "Checking your bills") { listBills() },
         Tool("who_owes_me", "Money friends have not paid back yet, per person.", null, "Checking who owes you") { whoOwes() },
         Tool(
@@ -100,7 +101,7 @@ class LedgerTools(
         looked += "your totals"
         return buildJsonObject {
             put("from", from); put("to", to)
-            put("spent_rm", money(spend.sumOf { it.amount }))
+            put("spent_rm", money(spend.sumOf { it.spent }))
             put("payments", spend.size)
             put("received_rm", money(list.filter { it.isIncome }.sumOf { it.amount }))
             if (group.isNotEmpty() && group != "none") {
@@ -112,7 +113,7 @@ class LedgerTools(
                         "day" -> it.date
                         else -> it.title.trim().lowercase(Locale.ROOT)
                     }
-                }.map { (key, txs) -> Triple(if (group == "name") txs.first().title.tidyLine() else key, txs.sumOf { it.amount }, txs.size) }
+                }.map { (key, txs) -> Triple(if (group == "name") txs.first().title.tidyLine() else key, txs.sumOf { it.spent }, txs.size) }
                 val byTime = group == "month" || group == "day"
                 val sorted = if (byTime) groups.sortedByDescending { it.first } else groups.sortedByDescending { it.second }
                 putJsonArray("groups") {
@@ -128,7 +129,7 @@ class LedgerTools(
         val least = args.number("min_amount") ?: 0.0
         val most = args.number("max_amount") ?: Double.MAX_VALUE
         val found = matching(args, args.date("from") ?: "", args.date("to") ?: "9999").filter { tx ->
-            val name = "${tx.title} ${tx.claimRecipient}".lowercase(Locale.ROOT)
+            val name = "${tx.title} ${tx.claimRecipient} ${tx.shares.joinToString(" ") { it.name }}".lowercase(Locale.ROOT)
             tx.amount in least..most && words.all { it in name }
         }
         val sorted = if (args.text("sort") == "largest") found.sortedByDescending { it.amount } else found.sortedByDescending { it.date + it.time }
@@ -136,7 +137,7 @@ class LedgerTools(
         entriesShown += shown.map { it.id }
         return buildJsonObject {
             put("found", found.size)
-            put("spent_rm", money(found.filter { it.countsAsSpend }.sumOf { it.amount }))
+            put("spent_rm", money(found.sumOf { it.spent }))
             putJsonArray("entries") {
                 shown.forEach { tx ->
                     addJsonObject {
@@ -144,6 +145,10 @@ class LedgerTools(
                         if (tx.time.isNotBlank()) put("time", tx.time)
                         put("name", tx.title.tidyLine()); put("type", tx.type); put("amount_rm", money(tx.amount))
                         put("category", tx.category); put("method", tx.method)
+                        if (tx.isSplit) {
+                            put("your_share_rm", money(tx.spent))
+                            putJsonArray("split_with") { tx.shares.forEach { addJsonObject { put("name", it.name); put("share_rm", money(it.amount)); put("paid_back", it.isSettled) } } }
+                        }
                         if (tx.isClaim) { put("bought_for", tx.claimRecipient); put("paid_back", tx.isSettled) }
                     }
                 }
@@ -153,13 +158,18 @@ class LedgerTools(
     }
 
     private fun checkBudget(): JsonObject {
-        val spent = transactions.filter { it.countsAsSpend && it.date.startsWith(today.take(7)) }.sumOf { it.amount }
+        val spent = transactions.filter { it.countsAsSpend && it.date.startsWith(today.take(7)) }.sumOf { it.spent }
         val now = calendar(today)
         val daysLeft = now.getActualMaximum(Calendar.DAY_OF_MONTH) - now.get(Calendar.DAY_OF_MONTH) + 1
         looked += "your budget"
         return buildJsonObject {
             put("month", today.take(7)); put("budget_rm", money(budget)); put("spent_rm", money(spent)); put("left_rm", money(budget - spent))
             put("days_left_with_today", daysLeft); put("can_spend_per_day_rm", money(((budget - spent) / daysLeft).coerceAtLeast(0.0)))
+            if (categoryBudgets.isNotEmpty()) putJsonArray("category_limits") {
+                CategoryBudgets.use(categoryBudgets, transactions, today.take(7)).forEach {
+                    addJsonObject { put("category", it.category); put("limit_rm", money(it.limit)); put("spent_rm", money(it.spent)); put("left_rm", money(it.left)) }
+                }
+            }
         }
     }
 
@@ -182,7 +192,7 @@ class LedgerTools(
     }
 
     private fun whoOwes(): JsonObject {
-        val owed = transactions.filter { it.isClaim && !it.isSettled }
+        val owed = transactions.owed()
         looked += "who owes you"
         return buildJsonObject {
             put("total_rm", money(owed.sumOf { it.amount }))

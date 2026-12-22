@@ -66,6 +66,7 @@ fun HomeScreen(
     todaySpent: Double,
     bills: List<RecurringBill>,
     goals: List<SavingsGoal>,
+    categoryBudgets: List<CategoryBudget>,
     owedTotal: Double,
     owedCount: Int,
     capturesToReview: Int,
@@ -78,6 +79,7 @@ fun HomeScreen(
     onScan: () -> Unit,
     onOpenBills: () -> Unit,
     onPayBill: (RecurringBill) -> Unit,
+    onOpenBudgets: () -> Unit,
     onOpenGoals: () -> Unit,
     onOpenGoal: (SavingsGoal) -> Unit,
     onOpenActivity: () -> Unit,
@@ -127,6 +129,12 @@ fun HomeScreen(
                         IconButton(onClick = onDismissUpdate) { Icon(Icons.Default.Close, contentDescription = "Dismiss update") }
                     }
                 }
+            }
+
+            if (month != "all" && categoryBudgets.isNotEmpty()) {
+                val uses = remember(categoryBudgets, monthEntries, month) { CategoryBudgets.use(categoryBudgets, monthEntries, month) }
+                SectionHeader("Category limits", actionLabel = "All limits", onAction = onOpenBudgets)
+                AppCard(contentPadding = PaddingValues(vertical = Space.sm)) { uses.take(3).forEach { BudgetRow(it, onOpenBudgets) } }
             }
 
             SectionHeader("Bills", actionLabel = "All bills", onAction = onOpenBills)
@@ -189,7 +197,7 @@ data class ServiceSpend(val brand: ServiceBrand, val amount: Double, val payment
 /** Spending split by payment method, highest first. The amounts always add up to the month's total. */
 fun spendByService(entries: List<Transaction>, today: String): List<ServiceSpend> =
     entries.filter { it.countsAsSpend }.groupBy { ServiceBrands.of(it) }
-        .map { (brand, txs) -> ServiceSpend(brand, txs.sumOf { it.amount }, txs.size, txs.filter { it.date == today }.sumOf { it.amount }) }
+        .map { (brand, txs) -> ServiceSpend(brand, txs.sumOf { it.spent }, txs.size, txs.filter { it.date == today }.sumOf { it.spent }) }
         .sortedByDescending { it.amount }
 
 private fun payments(count: Int) = "$count ${if (count == 1) "payment" else "payments"}"

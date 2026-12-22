@@ -38,6 +38,7 @@ fun MoreScreen(
     bills: List<RecurringBill>,
     goals: List<SavingsGoal>,
     customCategoryCount: Int,
+    limits: List<BudgetUse>,
     owed: List<Transaction>,
     captureOn: Boolean,
     capturesToReview: Int,
@@ -46,6 +47,7 @@ fun MoreScreen(
     onOpenBills: () -> Unit,
     onOpenGoals: () -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenBudgets: () -> Unit,
     onOpenClaims: () -> Unit,
     onOpenExport: () -> Unit,
     onOpenScan: () -> Unit,
@@ -75,6 +77,13 @@ fun MoreScreen(
         AppCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
             ListRow(Icons.Outlined.EventRepeat, tint, "Bills",
                 if (active.isEmpty()) "Rent, phone, subscriptions" else "${active.size} bills, ${formatRMExact(active.sumOf { it.monthlyEquivalent() })} a month", onClick = onOpenBills)
+            ListRow(Icons.Outlined.Speed, tint, "Category limits", limits.count { it.level > 0 }.let { close ->
+                when {
+                    limits.isEmpty() -> "Set a monthly limit, such as for food"
+                    close > 0 -> "$close of ${limits.size} close to or over the limit"
+                    else -> "${limits.size} set, all on track"
+                }
+            }, onClick = onOpenBudgets)
             ListRow(Icons.Outlined.Savings, tint, "Savings goals",
                 if (goals.isEmpty()) "Save towards something" else "${formatRMExact(goals.sumOf { it.saved })} saved", onClick = onOpenGoals)
             ListRow(Icons.Outlined.VolunteerActivism, tint, "Owed to me",

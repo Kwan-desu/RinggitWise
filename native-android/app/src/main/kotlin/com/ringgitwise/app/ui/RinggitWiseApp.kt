@@ -41,14 +41,16 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ringgitwise.app.ui.theme.LocalSeason
 import com.ringgitwise.app.data.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class LaunchAction { NONE, ADD_EXPENSE, OPEN_BILLS, OPEN_AUTO_CAPTURE }
+enum class LaunchAction { NONE, ADD_EXPENSE, OPEN_BILLS, OPEN_AUTO_CAPTURE, OPEN_BUDGETS }
 
 private enum class SubScreen(val title: String) {
     NONE(""),
     BILLS("Bills"),
     GOALS("Savings goals"),
+    BUDGETS("Category limits"),
     CATEGORIES("Categories"),
     EXPORT("Export and backup"),
     SCAN("Scan or import"),
@@ -89,6 +91,8 @@ fun RinggitWiseApp(
     val themeMode by repository.themeMode.collectAsState()
     val captureEnabled by repository.autoCaptureEnabled.collectAsState()
     val payTo by repository.userDuitNowInfo.collectAsState()
+    val categoryBudgets by repository.categoryBudgets.collectAsState()
+    val budgetAlertsOn by repository.budgetAlertsEnabled.collectAsState()
 
     val hasAvatar by repository.hasCustomProfileImage.collectAsState()
     val avatarVersion by repository.avatarUpdateTrigger.collectAsState()
@@ -157,11 +161,22 @@ fun RinggitWiseApp(
         if (!canNotify && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    LaunchedEffect(Unit) {
+        repository.budgetAlerts.collect { use ->
+            // Lets a message with Undo for the same action go first, then waits for its turn
+            launch {
+                delay(400)
+                if (snackbar.showSnackbar(use.message, "Show", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) screen = SubScreen.BUDGETS
+            }
+        }
+    }
+
     LaunchedEffect(launchAction) {
         when (launchAction) {
             LaunchAction.ADD_EXPENSE -> entryId = NEW_ENTRY
             LaunchAction.OPEN_BILLS -> screen = SubScreen.BILLS
             LaunchAction.OPEN_AUTO_CAPTURE -> screen = SubScreen.AUTO_CAPTURE
+            LaunchAction.OPEN_BUDGETS -> screen = SubScreen.BUDGETS
             LaunchAction.NONE -> return@LaunchedEffect
         }
         onLaunchActionConsumed()
@@ -174,9 +189,9 @@ fun RinggitWiseApp(
     val wallpaper = remember(hasWallpaper, wallpaperVersion) { if (hasWallpaper) repository.loadSafeBitmap(repository.getBackgroundFile(), 1600) else null }
 
     val monthEntries = remember(transactions, month) { if (month == "all") transactions else transactions.filter { it.date.startsWith(month) } }
-    val todaySpent = remember(transactions, today) { transactions.filter { it.countsAsSpend && it.date == today }.sumOf { it.amount } }
-    val owed = remember(transactions) { transactions.filter { it.isClaim && !it.isSettled } }
-    val recipients = remember(transactions) { transactions.map { it.claimRecipient.trim() }.filter { it.isNotEmpty() }.distinct() }
+    val todaySpent = remember(transactions, today) { transactions.filter { it.date == today }.sumOf { it.spent } }
+    val owed = remember(transactions) { transactions.owed() }
+    val recipients = remember(transactions) { transactions.friends() }
 
     // Photo being framed as the avatar or wallpaper
     var cropSource by remember { mutableStateOf<Bitmap?>(null) }
@@ -243,6 +258,22 @@ fun RinggitWiseApp(
                             onDelete = repository::deleteGoal,
                             onContribute = repository::contributeToGoal
                         )
+                        SubScreen.BUDGETS -> BudgetsScreen(
+                            transactions = transactions,
+                            budgets = categoryBudgets,
+                            customCategories = customCategories,
+                            monthlyBudget = budget,
+                            today = today,
+                            alertsEnabled = budgetAlertsOn,
+                            onToggleAlerts = { on ->
+                                repository.setBudgetAlertsEnabled(on)
+                                if (on) requestNotifications()
+                            },
+                            onSet = { category, limit ->
+                                repository.setCategoryBudget(category, limit)
+                                if (limit != null && budgetAlertsOn) requestNotifications()
+                            }
+                        )
                         SubScreen.CATEGORIES -> CategoriesScreen(customCategories, transactions, onUpsert = repository::upsertCustomCategory, onDelete = repository::deleteCustomCategory)
                         SubScreen.EXPORT -> ExportScreen(repository, transactions, month, budget)
                         SubScreen.SCAN -> SmartScanScreen(
@@ -291,6 +322,7 @@ fun RinggitWiseApp(
                                 todaySpent = todaySpent,
                                 bills = bills,
                                 goals = goals,
+                                categoryBudgets = categoryBudgets,
                                 owedTotal = owed.sumOf { it.amount },
                                 owedCount = owed.size,
                                 capturesToReview = captures.size,
@@ -303,6 +335,7 @@ fun RinggitWiseApp(
                                 onScan = { screen = SubScreen.SCAN },
                                 onOpenBills = { screen = SubScreen.BILLS },
                                 onPayBill = { payBill(it, logExpense = true) },
+                                onOpenBudgets = { screen = SubScreen.BUDGETS },
                                 onOpenGoals = { screen = SubScreen.GOALS },
                                 onOpenGoal = { openGoalId = it.id; screen = SubScreen.GOALS },
                                 onOpenActivity = { openActivity() },
@@ -318,7 +351,7 @@ fun RinggitWiseApp(
                                 today = today,
                                 filter = filter,
                                 onFilter = { filter = it },
-                                onOpen = { receiptId = it.id },
+                                onOpen = { receiptId = Split.paymentId(it.id) },
                                 onRequestPayment = { _, items -> claimIds = items.map { it.id } },
                                 onAdd = { entryId = NEW_ENTRY }
                             )
@@ -327,6 +360,7 @@ fun RinggitWiseApp(
                                 month = month,
                                 today = today,
                                 onOpenFiltered = { openActivity(it) },
+                                onOpenBudgets = { screen = SubScreen.BUDGETS },
                                 onOpen = { receiptId = it.id },
                                 onAdd = { entryId = NEW_ENTRY }
                             )
@@ -335,6 +369,7 @@ fun RinggitWiseApp(
                                 bills = bills,
                                 goals = goals,
                                 customCategoryCount = customCategories.size,
+                                limits = remember(categoryBudgets, transactions, today) { CategoryBudgets.use(categoryBudgets, transactions, today.take(7)) },
                                 owed = owed,
                                 captureOn = captureEnabled,
                                 capturesToReview = captures.size,
@@ -343,6 +378,7 @@ fun RinggitWiseApp(
                                 onOpenBills = { screen = SubScreen.BILLS },
                                 onOpenGoals = { screen = SubScreen.GOALS },
                                 onOpenCategories = { screen = SubScreen.CATEGORIES },
+                                onOpenBudgets = { screen = SubScreen.BUDGETS },
                                 onOpenClaims = { openActivity(ActivityFilter(kind = ActivityFilter.OWED)) },
                                 onOpenExport = { screen = SubScreen.EXPORT },
                                 onOpenScan = { screen = SubScreen.SCAN },
@@ -362,8 +398,8 @@ fun RinggitWiseApp(
             onDismiss = { receiptId = null },
             onEdit = { receiptId = null; entryId = tx.id },
             onDelete = { delete(tx) },
-            onToggleSettled = { receiptId = null; settle(listOf(tx), !tx.isSettled) },
-            onRequestPayment = { receiptId = null; claimIds = listOf(tx.id) }
+            onToggleSettled = { receiptId = null; settle(listOf(it), !it.isSettled) },
+            onRequestPayment = { receiptId = null; claimIds = listOf(it.id) }
         )
     }
 
@@ -394,7 +430,7 @@ fun RinggitWiseApp(
         )
     }
 
-    val claims = remember(claimIds, transactions) { transactions.filter { it.id in claimIds } }
+    val claims = remember(claimIds, transactions) { transactions.flatMap { it.claims }.filter { it.id in claimIds } }
     if (claims.isNotEmpty()) {
         ClaimSheet(
             name = claims.first().claimRecipient.trim(),

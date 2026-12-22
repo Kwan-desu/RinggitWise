@@ -8,10 +8,14 @@ import android.net.Uri
 import android.util.Base64
 import com.ringgitwise.app.ui.theme.Season
 import com.ringgitwise.app.notification.AutoCaptureStore
+import com.ringgitwise.app.notification.BudgetAlerts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -119,6 +123,17 @@ class FinanceRepository(private val context: Context) {
     private val _goals = MutableStateFlow<List<SavingsGoal>>(emptyList())
     val goals: StateFlow<List<SavingsGoal>> = _goals.asStateFlow()
 
+    // Monthly limits for single categories
+    private val _categoryBudgets = MutableStateFlow(BudgetAlerts.loadBudgets(context))
+    val categoryBudgets: StateFlow<List<CategoryBudget>> = _categoryBudgets.asStateFlow()
+
+    private val _budgetAlertsEnabled = MutableStateFlow(prefs.getBoolean(BudgetAlerts.KEY_ENABLED, true))
+    val budgetAlertsEnabled: StateFlow<Boolean> = _budgetAlertsEnabled.asStateFlow()
+
+    private val _budgetAlerts = MutableSharedFlow<BudgetUse>(extraBufferCapacity = 16)
+    /** Categories that reached a new level through something done in the app. */
+    val budgetAlerts: SharedFlow<BudgetUse> = _budgetAlerts.asSharedFlow()
+
     // User-created custom categories
     private val _customCategories = MutableStateFlow<List<CustomCategory>>(emptyList())
     val customCategories: StateFlow<List<CustomCategory>> = _customCategories.asStateFlow()
@@ -194,7 +209,8 @@ class FinanceRepository(private val context: Context) {
 
     /** Every edit goes through here, so it applies to the latest saved list. */
     private fun mutate(change: (List<Transaction>) -> List<Transaction>) {
-        _transactions.value = TransactionStore.mutate(context, change)
+        _transactions.value = TransactionStore.mutate(context, notifyBudgets = false, change)
+        BudgetAlerts.check(context, _transactions.value).forEach { _budgetAlerts.tryEmit(it) }
     }
 
     fun addTransaction(tx: Transaction) = mutate { listOf(tx) + it }
@@ -213,8 +229,8 @@ class FinanceRepository(private val context: Context) {
 
     fun updateTransaction(tx: Transaction) = mutate { list -> list.map { if (it.id == tx.id) tx else it } }
 
-    fun setSettled(ids: Set<String>, settled: Boolean) =
-        mutate { list -> list.map { if (it.id in ids) it.copy(isSettled = settled) else it } }
+    /** [ids] are of whole payments or of single shares, see [claims]. */
+    fun setSettled(ids: Set<String>, settled: Boolean) = mutate { list -> list.map { it.settled(ids, settled) } }
 
     /** Entries already saved that look the same as [tx], to flag repeat imports. */
     fun looksAlreadySaved(tx: Transaction): Boolean = _transactions.value.any {
@@ -305,7 +321,7 @@ class FinanceRepository(private val context: Context) {
         if (key.isEmpty()) return@withContext GeminiExecutionResult(success = false, summary = "", errorMessage = "Add a Gemini key in Settings first.")
         try {
             val (answer, used) = gemini.chat(key, _geminiModel.value.ifBlank { GeminiModels.DEFAULT }, GeminiLedger.askingInstructions(todayIso()), question, onStep = onStep) {
-                LedgerTools(_transactions.value, _bills.value, _monthlyBudget.value, todayIso(), categoryNames())
+                LedgerTools(_transactions.value, _bills.value, _monthlyBudget.value, todayIso(), categoryNames(), _categoryBudgets.value)
             }
             GeminiExecutionResult(success = true, summary = answer.text.trim(), actions = used.proposed, rawResponse = answer.text, model = answer.model, lookedAt = used.lookedAt)
         } catch (e: GeminiException) {
@@ -357,9 +373,8 @@ class FinanceRepository(private val context: Context) {
         val updates = actions.filter { it.actionType == "UPDATE" }.associateBy { it.targetId }
         list.filter { it.id !in deletes }.map { tx ->
             val a = updates[tx.id] ?: return@map tx
-            tx.copy(
+            tx.withAmount(if (a.amount > 0) a.amount else tx.amount).copy(
                 title = a.title.ifBlank { tx.title },
-                amount = if (a.amount > 0) a.amount else tx.amount,
                 category = a.category.ifBlank { tx.category },
                 method = a.method.ifBlank { tx.method },
                 // The logo follows the captured app, so a corrected method has to let go of it
@@ -642,10 +657,33 @@ class FinanceRepository(private val context: Context) {
             if (updatedBills != _bills.value) {
                 saveBills(updatedBills)
             }
+            saveCategoryBudgets(_categoryBudgets.value.map { if (it.category.equals(previousName, true)) it.copy(category = cleanName) else it })
         }
     }
 
+    private fun saveCategoryBudgets(list: List<CategoryBudget>) {
+        if (list == _categoryBudgets.value) return
+        _categoryBudgets.value = list
+        BudgetAlerts.saveBudgets(context, list)
+    }
+
+    /** Sets how much may be spent on a category each month. Null takes the limit away. */
+    fun setCategoryBudget(category: String, limit: Double?) {
+        val others = _categoryBudgets.value.filter { !it.category.equals(category, true) }
+        if (limit == null) return saveCategoryBudgets(others)
+        val budget = CategoryBudget(category, limit)
+        BudgetAlerts.startFrom(context, budget, _transactions.value)
+        saveCategoryBudgets(others + budget)
+    }
+
+    fun setBudgetAlertsEnabled(enabled: Boolean) {
+        _budgetAlertsEnabled.value = enabled
+        prefs.edit().putBoolean(BudgetAlerts.KEY_ENABLED, enabled).apply()
+    }
+
     fun deleteCustomCategory(id: String) {
+        // Its entries keep the name, but a limit nobody can see or change would keep sending alerts
+        _customCategories.value.find { it.id == id }?.let { setCategoryBudget(it.name, null) }
         saveCustomCategories(_customCategories.value.filter { it.id != id })
     }
 
@@ -821,7 +859,8 @@ class FinanceRepository(private val context: Context) {
             customCategories = _customCategories.value,
             duitNowInfo = _userDuitNowInfo.value,
             themeMode = _themeMode.value,
-            seasonalTheme = _seasonalTheme.value
+            seasonalTheme = _seasonalTheme.value,
+            categoryBudgets = _categoryBudgets.value
         )
         return backupJson.encodeToString(bundle)
     }
@@ -851,7 +890,10 @@ class FinanceRepository(private val context: Context) {
     }
 
     private fun applyBackup(bundle: BackupBundle) {
-        mutate { bundle.transactions }
+        // Alerts are for new spending, not for putting old records back
+        _transactions.value = TransactionStore.mutate(context, notifyBudgets = false) { bundle.transactions }
+        bundle.categoryBudgets?.let(::saveCategoryBudgets)
+        _categoryBudgets.value.forEach { BudgetAlerts.startFrom(context, it, _transactions.value) }
         saveBills(bundle.bills.map { it.migrated() })
         saveGoals(bundle.goals)
         saveCustomCategories(bundle.customCategories)

@@ -22,7 +22,7 @@ object ExportManager {
 
     fun buildCsv(transactions: List<Transaction>): String {
         val sb = StringBuilder()
-        sb.append("Date,Time,Title,Category,Method,Type,Amount (RM),Note,Tolong Beli,Recipient,Settled\n")
+        sb.append("Date,Time,Title,Category,Method,Type,Amount (RM),Note,Tolong Beli,Recipient,Settled,My share (RM),Split with\n")
         transactions.sortedWith(compareBy({ it.date }, { it.time })).forEach { t ->
             sb.append(listOf(
                 t.date, t.time, t.title, t.category, t.method,
@@ -31,7 +31,9 @@ object ExportManager {
                 t.note,
                 if (t.isHelpBuy) "Yes" else "No",
                 t.claimRecipient,
-                if (t.isSettled) "Yes" else "No"
+                if (t.isSettled) "Yes" else "No",
+                if (t.isSplit) String.format(Locale.US, "%.2f", t.spent) else "",
+                if (t.isSplit) t.shares.joinToString("; ") { String.format(Locale.US, "%s %.2f", it.name, it.amount) + if (it.isSettled) " (paid back)" else "" } else ""
             ).joinToString(",") { esc(it) })
             sb.append('\n')
         }
@@ -69,9 +71,9 @@ object ExportManager {
 
         val expenses = transactions.filter { it.countsAsSpend }
         val income = transactions.filter { it.type == "credit" }.sumOf { it.amount }
-        val spent = expenses.sumOf { it.amount }
+        val spent = expenses.sumOf { it.spent }
         val byCat = expenses.groupBy { it.category.ifBlank { "Other" } }
-            .mapValues { e -> e.value.sumOf { it.amount } }
+            .mapValues { e -> e.value.sumOf { it.spent } }
             .toList().sortedByDescending { it.second }
 
         var pageNo = 0
@@ -146,7 +148,7 @@ object ExportManager {
             if (y + 18f > pageH - 50f) { newPage(); header() }
             c().drawText(t.date, margin, y + 10f, body)
             c().drawText(ellipsize(t.title, body, 200f), margin + 70f, y + 10f, body)
-            c().drawText(ellipsize(t.category, small, 130f), margin + 280f, y + 10f, small)
+            c().drawText(ellipsize(if (t.isSplit) "Your share ${rm(t.spent)}" else t.category, small, 130f), margin + 280f, y + 10f, small)
             val sign = if (t.type == "credit") "+" else ""
             c().drawText(sign + rm(t.amount), pageW - margin, y + 10f, if (t.type == "credit") Paint(rightBold).apply { color = accent } else right)
             y += 16f

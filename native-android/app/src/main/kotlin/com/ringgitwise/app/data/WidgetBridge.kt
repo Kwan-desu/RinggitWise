@@ -49,8 +49,8 @@ object WidgetBridge {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(now)
         val month = SimpleDateFormat("yyyy-MM", Locale.ENGLISH).format(now)
         val expenses = loadTransactions(context).filter { it.countsAsSpend }
-        val todaySpent = expenses.filter { it.date == today }.sumOf { it.amount }
-        val monthSpent = expenses.filter { it.date.startsWith(month) }.sumOf { it.amount }
+        val todaySpent = expenses.filter { it.date == today }.sumOf { it.spent }
+        val monthSpent = expenses.filter { it.date.startsWith(month) }.sumOf { it.spent }
         val remaining = budget - monthSpent // negative when over budget
         val cal = Calendar.getInstance()
         val daysLeft = (cal.getActualMaximum(Calendar.DAY_OF_MONTH) - cal.get(Calendar.DAY_OF_MONTH) + 1).coerceAtLeast(1)

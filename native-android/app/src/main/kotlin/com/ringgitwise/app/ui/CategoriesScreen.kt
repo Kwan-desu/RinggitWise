@@ -95,7 +95,7 @@ fun CategoriesScreen(
     val spendByCategory = remember(transactions) {
         transactions.filter { it.countsAsSpend }
             .groupBy { it.category.trim().lowercase() }
-            .mapValues { (_, list) -> list.sumOf { it.amount } }
+            .mapValues { (_, list) -> list.sumOf { it.spent } }
     }
 
     Box(Modifier.fillMaxSize()) {

@@ -3,6 +3,8 @@ package com.ringgitwise.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +46,10 @@ private val NOTES = listOf(
 
 private val METHODS = listOf("DuitNow QR", "Touch 'n Go eWallet", "MAE by Maybank", "CIMB OCTO", "GrabPay", "ShopeePay", "Samsung Pay", "Card", "Cash")
 
+private const val FOR_ME = "me"
+private const val FOR_SPLIT = "split"
+private const val FOR_FRIEND = "friend"
+
 private const val TOP_UP = "Top Up (Credit)"
 private fun isClaimCategory(name: String) = name.contains("Tolong Beli", ignoreCase = true)
 
@@ -72,7 +78,15 @@ fun EntrySheet(
     var category by rememberSaveable(key) { mutableStateOf(editing?.category ?: defaultCategory) }
     var method by rememberSaveable(key) { mutableStateOf(editing?.method?.ifBlank { null } ?: defaultMethod) }
     var date by rememberSaveable(key) { mutableStateOf(editing?.date ?: isoDate(0)) }
-    var isClaim by rememberSaveable(key) { mutableStateOf(editing?.isClaim ?: isClaimCategory(defaultCategory)) }
+    var paidFor by rememberSaveable(key) {
+        mutableStateOf(when { editing?.isClaim ?: isClaimCategory(defaultCategory) -> FOR_FRIEND; editing?.isSplit == true -> FOR_SPLIT; else -> FOR_ME })
+    }
+    val isClaim = paidFor == FOR_FRIEND
+    val isSplit = paidFor == FOR_SPLIT
+    var split by rememberSaveable(key, stateSaver = SplitDraft.Saver) {
+        mutableStateOf(if (editing?.isSplit == true) SplitDraft.of(editing.amount, editing.shares) else SplitDraft())
+    }
+    var splitError by rememberSaveable(key) { mutableStateOf(false) }
     var recipient by rememberSaveable(key) { mutableStateOf(editing?.claimRecipient ?: "") }
     var settled by rememberSaveable(key) { mutableStateOf(editing?.isSettled ?: false) }
     var pickDate by rememberSaveable { mutableStateOf(false) }
@@ -90,6 +104,11 @@ fun EntrySheet(
         val value = MoneyInput.parse(amount)
         if (value == null) { amountError = true; return }
         val claim = type == "debit" && isClaim
+        val shares = if (type == "debit" && isSplit) {
+            split = split.finished()
+            if (split.problem(value) != null) { splitError = true; return }
+            split.shares(value)
+        } else emptyList()
         val finalCategory = when {
             type == "transfer" -> TOP_UP
             type == "credit" -> editing?.category?.takeIf { editing.isIncome } ?: CATEGORY_OTHER
@@ -112,7 +131,7 @@ fun EntrySheet(
             base.copy(
                 date = date, title = finalTitle, amount = value, type = type, category = finalCategory,
                 method = method, note = note.trim(), isHelpBuy = claim,
-                claimRecipient = if (claim) recipient.trim() else "", isSettled = claim && settled,
+                claimRecipient = if (claim) recipient.trim() else "", isSettled = claim && settled, shares = shares,
                 // Changing how it was paid also changes whose receipt it is
                 sourceId = if (editing != null && method == editing.method) editing.sourceId else ""
             )
@@ -267,19 +286,30 @@ fun EntrySheet(
             }
 
             if (type == "debit") {
+                // Choosing "Split it" or "A friend" adds fields that would otherwise open below the edge
+                val view = remember { BringIntoViewRequester() }
+                var shownFor by rememberSaveable(key) { mutableStateOf(paidFor) }
+                LaunchedEffect(paidFor) {
+                    if (paidFor != shownFor && paidFor != FOR_ME) { delay(100); view.bringIntoView() }
+                    shownFor = paidFor
+                }
                 Surface(
                     shape = RoundedCornerShape(Radius.button),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).bringIntoViewRequester(view)
                 ) {
                     Column(Modifier.padding(horizontal = Space.lg, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Bought for someone", style = MaterialTheme.typography.titleSmall)
-                                Text("Track it until they pay you back", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Who is it for?", style = MaterialTheme.typography.titleSmall)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf(FOR_ME to "Me", FOR_SPLIT to "Split it", FOR_FRIEND to "A friend").forEachIndexed { i, (k, label) ->
+                                SegmentedButton(selected = paidFor == k, onClick = { paidFor = k; splitError = false }, shape = SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(label, maxLines = 1) }
                             }
-                            Switch(checked = isClaim, onCheckedChange = { isClaim = it })
                         }
+                        if (paidFor != FOR_ME) Text(
+                            if (isSplit) "Only your share counts as spending" else "Track it until they pay you back",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isSplit) SplitEditor(split, MoneyInput.parse(amount) ?: 0.0, recentRecipients) { split = it; splitError = false }
                         if (isClaim) {
                             OutlinedTextField(
                                 value = recipient, onValueChange = { recipient = it }, label = { Text("Their name") }, singleLine = true,
@@ -303,6 +333,10 @@ fun EntrySheet(
             }
 
             EntryField(note, { note = it }, "Note (optional)")
+        }
+        // Next to the button, as the split itself can be scrolled out of sight
+        if (splitError) split.problem(MoneyInput.parse(amount) ?: 0.0)?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = Space.xl).padding(top = Space.sm))
         }
         // Always in reach, also above the keyboard
         Button(
