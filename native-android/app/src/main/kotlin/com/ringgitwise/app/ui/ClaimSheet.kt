@@ -16,11 +16,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.ringgitwise.app.data.Split
 import com.ringgitwise.app.data.Transaction
 
 internal fun claimMessage(name: String, items: List<Transaction>, note: String, payTo: String): String = buildString {
-    append("Hi").append(if (name.isBlank()) "" else " $name").append(", here's what I bought for you:\n\n")
-    items.sortedBy { it.date }.forEach { append("• ${it.title.tidy()}, ${formatRMExact(it.amount)} (${longDate(it.date)})\n") }
+    append("Hi").append(if (name.isBlank()) "" else " $name").append(
+        when {
+            items.all { Split.isShare(it.id) } -> ", here's your share of what we split:\n\n"
+            items.any { Split.isShare(it.id) } -> ", here's what I paid for you:\n\n"
+            else -> ", here's what I bought for you:\n\n"
+        }
+    )
+    items.sortedBy { it.date }.forEach { append("• ${it.title.tidy()}${if (Split.isShare(it.id)) " (your share)" else ""}, ${formatRMExact(it.amount)} (${longDate(it.date)})\n") }
     if (items.size > 1) append("\nTotal: ${formatRMExact(items.sumOf { it.amount })}\n")
     if (note.isNotBlank()) append("\n${note.trim()}\n")
     if (payTo.isNotBlank()) append("\nPay me at: ${payTo.trim()}\n")

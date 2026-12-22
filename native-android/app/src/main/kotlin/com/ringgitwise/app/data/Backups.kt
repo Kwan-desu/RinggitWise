@@ -22,7 +22,8 @@ object Backups {
             bundle.copy(
                 monthlyBudget = bundle.monthlyBudget.takeIf { it.isFinite() && it > 0 } ?: 3500.0,
                 transactions = bundle.transactions.filter { it.amount.isFinite() && it.amount >= 0 }
-                    .map { if (seen.add(it.id)) it else it.copy(id = newId("tx")) }
+                    .map { tx -> tx.copy(id = if (seen.add(tx.id)) tx.id else newId("tx"), shares = tx.shares.filter { it.amount.isFinite() && it.amount > 0 }) },
+                categoryBudgets = bundle.categoryBudgets?.let(CategoryBudgets::clean)
             )
         )
     }

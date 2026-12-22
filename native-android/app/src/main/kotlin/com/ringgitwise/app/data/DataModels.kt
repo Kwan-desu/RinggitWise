@@ -19,7 +19,8 @@ data class Transaction(
     val claimRecipient: String = "", // Recipient / Friend's name (e.g. "Ah Ming", "Sarah")
     val isSettled: Boolean = false, // false = Pending Claim / Unpaid, true = Settled
     val sourceId: String = "", // PaymentSource id when the entry was captured from a notification
-    val sourceText: String = "" // Original notification text, shown on the receipt. Never sent to Gemini
+    val sourceText: String = "", // Original notification text, shown on the receipt. Never sent to Gemini
+    val shares: List<SplitShare> = emptyList() // What friends owe when the payment was split with them
 ) {
     val isClaim: Boolean get() = isHelpBuy || category.contains("Tolong Beli", ignoreCase = true)
     val isIncome: Boolean get() = type == "credit"
@@ -28,9 +29,17 @@ data class Transaction(
     /**
      * The one rule for what counts towards spending, used by every screen, the widget and exports.
      * Money in and own-wallet top ups never count. A claim counts until the friend pays it back.
+     * Of a split payment only the user's own share ever counts, see [spent].
      */
-    val countsAsSpend: Boolean
-        get() = amount > 0 && !isIncome && !isTransfer && !(isClaim && isSettled)
+    val countsAsSpend: Boolean get() = spent > 0
+
+    /** The part of [amount] that is the user's own spending. Totals add this up, never [amount]. */
+    val spent: Double
+        get() = when {
+            isIncome || isTransfer || (isClaim && isSettled) -> 0.0
+            isSplit -> Split.yours(amount, shares).coerceAtLeast(0.0)
+            else -> amount.coerceAtLeast(0.0)
+        }
 }
 
 data class Category(

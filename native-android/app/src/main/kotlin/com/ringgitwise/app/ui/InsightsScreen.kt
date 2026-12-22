@@ -33,11 +33,12 @@ fun InsightsScreen(
     today: String,
     onOpenFiltered: (ActivityFilter) -> Unit,
     onOpen: (Transaction) -> Unit,
+    onOpenBudgets: () -> Unit,
     onAdd: () -> Unit
 ) {
     val allSpend = remember(all) { all.filter { it.countsAsSpend } }
     val spend = remember(allSpend, month) { if (month == "all") allSpend else allSpend.filter { it.date.startsWith(month) } }
-    val total = spend.sumOf { it.amount }
+    val total = spend.sumOf { it.spent }
 
     if (spend.isEmpty()) {
         EmptyState(Icons.Outlined.BarChart, "Nothing to show for ${formatDisplayMonth(month)}", "Charts appear once you add some spending.", actionLabel = "Add entry", onAction = onAdd)
@@ -56,7 +57,7 @@ fun InsightsScreen(
                 val dayLimit = if (month == today.take(7)) today.takeLast(2) else "31"
                 val before = remember(allSpend, month, dayLimit) {
                     val prev = shiftMonth(month, -1)
-                    allSpend.filter { it.date.startsWith(prev) && it.date.takeLast(2) <= dayLimit }.sumOf { it.amount }
+                    allSpend.filter { it.date.startsWith(prev) && it.date.takeLast(2) <= dayLimit }.sumOf { it.spent }
                 }
                 if (before > 0) {
                     val diff = total - before
@@ -71,14 +72,14 @@ fun InsightsScreen(
             Spacer(Modifier.height(Space.xl))
             val bars = remember(spend, month, today) {
                 if (month == "all") {
-                    val byMonth = spend.groupBy { it.date.take(7) }.mapValues { (_, v) -> v.sumOf { it.amount } }
+                    val byMonth = spend.groupBy { it.date.take(7) }.mapValues { (_, v) -> v.sumOf { it.spent } }
                     val last = byMonth.keys.max()
                     (11 downTo 0).map { shiftMonth(last, -it) }.dropWhile { it !in byMonth }.map {
                         val name = formatDisplayMonth(it)
                         Bar(it, name.take(1), name, byMonth[it] ?: 0.0)
                     }
                 } else {
-                    val byDay = spend.groupBy { it.date }.mapValues { (_, v) -> v.sumOf { it.amount } }
+                    val byDay = spend.groupBy { it.date }.mapValues { (_, v) -> v.sumOf { it.spent } }
                     (1..daysInMonth(month)).map { d ->
                         val date = "$month-${d.toString().padStart(2, '0')}"
                         Bar(date, if (d == 1 || d % 5 == 0) "$d" else "", longDate(date), byDay[date] ?: 0.0)
@@ -88,9 +89,9 @@ fun InsightsScreen(
             SpendBars(bars)
         }
 
-        SectionHeader("Categories")
+        SectionHeader("Categories", actionLabel = "Set limits", onAction = onOpenBudgets)
         RankedCard(
-            spend.groupBy { it.category }.map { (name, txs) -> Ranked(name, txs.size, txs.sumOf { it.amount }) },
+            spend.groupBy { it.category }.map { (name, txs) -> Ranked(name, txs.size, txs.sumOf { it.spent }) },
             total,
             mark = { IconBadge(getCategoryIcon(it), CategoryRegistry.resolveColor(it)) },
             onClick = { onOpenFiltered(ActivityFilter(kind = ActivityFilter.SPENT, category = it)) }
@@ -99,7 +100,7 @@ fun InsightsScreen(
         SectionHeader("Paid with")
         val brands = remember(spend) { spend.groupBy { ServiceBrands.of(it) } }
         RankedCard(
-            brands.map { (brand, txs) -> Ranked(brand.name, txs.size, txs.sumOf { it.amount }) },
+            brands.map { (brand, txs) -> Ranked(brand.name, txs.size, txs.sumOf { it.spent }) },
             total,
             mark = { name -> brands.keys.firstOrNull { it.name == name }?.let { ServiceMark(it, size = 40.dp) } },
             onClick = { name -> brands.keys.firstOrNull { it.name == name }?.let { onOpenFiltered(ActivityFilter(kind = ActivityFilter.SPENT, service = it.id)) } }
@@ -107,11 +108,11 @@ fun InsightsScreen(
 
         SectionHeader("Biggest payments")
         AppCard(contentPadding = PaddingValues(vertical = Space.sm)) {
-            spend.sortedByDescending { it.amount }.take(3).forEach { tx -> TransactionRow(tx, { onOpen(tx) }, dateLabel = longDate(tx.date)) }
+            spend.sortedByDescending { it.spent }.take(3).forEach { tx -> TransactionRow(tx, { onOpen(tx) }, dateLabel = longDate(tx.date)) }
         }
         val shops = remember(spend) {
             spend.groupBy { it.title.tidy().lowercase() }.values.filter { it.size > 1 }
-                .sortedByDescending { it.sumOf { t -> t.amount } }.take(3)
+                .sortedByDescending { it.sumOf { t -> t.spent } }.take(3)
         }
         if (shops.isNotEmpty()) {
             SectionHeader("Where you go back to")
@@ -119,7 +120,7 @@ fun InsightsScreen(
                 shops.forEach { txs ->
                     ListRow(
                         getCategoryIcon(txs.first().category), MaterialTheme.colorScheme.onSurfaceVariant,
-                        txs.first().title.tidy(), "${txs.size} times, ${formatRMExact(txs.sumOf { it.amount })}",
+                        txs.first().title.tidy(), "${txs.size} times, ${formatRMExact(txs.sumOf { it.spent })}",
                         onClick = { onOpenFiltered(ActivityFilter(query = txs.first().title.trim())) }
                     )
                 }

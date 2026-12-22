@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.ringgitwise.app.data.ServiceBrands
 import com.ringgitwise.app.data.Transaction
+import com.ringgitwise.app.data.claims
+import com.ringgitwise.app.data.isSplit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +51,7 @@ fun kindLabel(tx: Transaction): String = when {
     tx.isIncome -> "Money in"
     tx.isTransfer -> "Wallet top up"
     tx.isClaim -> "Paid for someone"
+    tx.isSplit -> "Split payment"
     else -> "Payment"
 }
 
@@ -63,8 +66,9 @@ fun ReceiptSheet(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onToggleSettled: () -> Unit,
-    onRequestPayment: () -> Unit
+    /** Both get what is owed: the payment itself, or one friend's share of it. */
+    onToggleSettled: (Transaction) -> Unit,
+    onRequestPayment: (Transaction) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,13 +106,13 @@ fun ReceiptSheet(
             ) {
                 if (tx.isClaim) {
                     Button(
-                        onClick = if (tx.isSettled) onToggleSettled else onRequestPayment,
+                        onClick = { if (tx.isSettled) onToggleSettled(tx) else onRequestPayment(tx) },
                         shape = RoundedCornerShape(Radius.button),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     ) { Text(if (tx.isSettled) "Mark as not paid back" else "Ask for payment") }
                     if (!tx.isSettled) {
                         OutlinedButton(
-                            onClick = onToggleSettled,
+                            onClick = { onToggleSettled(tx) },
                             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                             shape = RoundedCornerShape(Radius.button),
@@ -116,6 +120,7 @@ fun ReceiptSheet(
                         ) { Text("Mark as paid back") }
                     }
                 }
+                if (tx.isSplit) tx.claims.forEach { ShareCard(it, { onRequestPayment(it) }, { onToggleSettled(it) }) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     ReceiptAction(Icons.Outlined.Edit, "Edit", Modifier.weight(1f), onClick = onEdit)
                     ReceiptAction(Icons.Outlined.Share, "Share", Modifier.weight(1f)) {
@@ -127,6 +132,24 @@ fun ReceiptSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+/** One friend's part of a split payment, and what can be done about it. */
+@Composable
+private fun ShareCard(share: Transaction, onAsk: () -> Unit, onToggleSettled: () -> Unit) {
+    Surface(shape = RoundedCornerShape(Radius.button), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = Space.lg, end = Space.sm, top = Space.sm, bottom = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(share.claimRecipient, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (share.isSettled) "Paid you back" else "Owes ${formatRMExact(share.amount)}", style = MaterialTheme.typography.bodySmall,
+                    color = if (share.isSettled) adaptiveSuccessColor() else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onToggleSettled, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (share.isSettled) "Undo" else "Mark paid") }
+            if (!share.isSettled) FilledTonalButton(onClick = onAsk, shape = RoundedCornerShape(Radius.button), modifier = Modifier.heightIn(min = 48.dp)) { Text("Ask") }
         }
     }
 }
@@ -209,6 +232,11 @@ private fun ReceiptPaper(tx: Transaction) {
                         val who = tx.claimRecipient.ifBlank { "Your friend" }
                         Text(if (tx.isSettled) "$who paid you back" else "$who has not paid you back yet", style = MaterialTheme.typography.titleSmall, color = tint)
                     }
+                }
+                if (tx.isSplit) {
+                    ReceiptRow("Your share", formatRMExact(tx.spent))
+                    tx.shares.forEach { ReceiptRow(it.name, formatRMExact(it.amount) + if (it.isSettled) ", paid back" else "") }
+                    TearLine(MaterialTheme.colorScheme.outlineVariant)
                 }
                 ReceiptRow("Date", longDate(tx.date))
                 if (tx.time.isNotBlank()) ReceiptRow("Time", prettyTime(tx.time))

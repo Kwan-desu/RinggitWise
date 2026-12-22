@@ -2,6 +2,7 @@ package com.ringgitwise.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.ringgitwise.app.notification.BudgetAlerts
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -71,8 +72,11 @@ object TransactionStore {
         cachedList
     }
 
-    /** Applies [change] to the latest saved list, then saves and returns the result. */
-    fun mutate(context: Context, change: (List<Transaction>) -> List<Transaction>): List<Transaction> {
+    /**
+     * Applies [change] to the latest saved list, then saves and returns the result. Budget alerts come
+     * as notifications unless the caller shows them itself.
+     */
+    fun mutate(context: Context, notifyBudgets: Boolean = true, change: (List<Transaction>) -> List<Transaction>): List<Transaction> {
         val result = synchronized(lock) {
             val before = read(context)
             val after = change(before)
@@ -85,6 +89,7 @@ object TransactionStore {
             after
         }
         WidgetBridge.requestRefresh(context)
+        if (notifyBudgets) BudgetAlerts.notify(context, BudgetAlerts.check(context, result))
         return result
     }
 }

@@ -248,7 +248,7 @@ fun SmartScanScreen(
 
         if (found.isNotEmpty()) {
             val adds = found.filter { it.change == null }
-            val spent = adds.filter { it.tx.countsAsSpend }.sumOf { it.tx.amount }
+            val spent = adds.sumOf { it.tx.spent }
             val received = adds.filter { it.tx.isIncome }.sumOf { it.tx.amount }
             val duplicates = found.filter { it.duplicate }
             SectionHeader("Check before saving")

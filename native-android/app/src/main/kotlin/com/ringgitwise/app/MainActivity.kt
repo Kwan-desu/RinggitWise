@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
             intent?.getBooleanExtra(EXTRA_OPEN_ADD, false) == true -> launchAction.value = LaunchAction.ADD_EXPENSE
             intent?.getBooleanExtra(EXTRA_OPEN_BILLS, false) == true -> launchAction.value = LaunchAction.OPEN_BILLS
             intent?.getBooleanExtra(EXTRA_OPEN_AUTO_CAPTURE, false) == true -> launchAction.value = LaunchAction.OPEN_AUTO_CAPTURE
+            intent?.getBooleanExtra(EXTRA_OPEN_BUDGETS, false) == true -> launchAction.value = LaunchAction.OPEN_BUDGETS
         }
     }
 
@@ -108,5 +109,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_ADD = "open_add_expense"
         const val EXTRA_OPEN_BILLS = "open_bills"
         const val EXTRA_OPEN_AUTO_CAPTURE = "open_auto_capture"
+        const val EXTRA_OPEN_BUDGETS = "open_budgets"
     }
 }

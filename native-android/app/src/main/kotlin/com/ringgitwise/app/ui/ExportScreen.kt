@@ -153,7 +153,7 @@ fun ExportScreen(
             }
             Spacer(Modifier.height(Space.sm))
             Text(
-                "${scoped.size} entries, ${formatRMExact(scoped.filter { it.countsAsSpend }.sumOf { it.amount })} spent",
+                "${scoped.size} entries, ${formatRMExact(scoped.sumOf { it.spent })} spent",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

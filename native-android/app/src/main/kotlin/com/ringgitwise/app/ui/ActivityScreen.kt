@@ -50,6 +50,8 @@ fun TransactionRow(tx: Transaction, onClick: () -> Unit, modifier: Modifier = Mo
         when {
             tx.isTransfer -> "Wallet top up"
             tx.isClaim && tx.isSettled -> "${tx.claimRecipient.ifBlank { "Friend" }} paid back"
+            tx.isSplit -> "Your share ${formatRMExact(tx.spent)}"
+            Split.isShare(tx.id) -> "Split, their share"
             tx.isClaim -> "For ${tx.claimRecipient.ifBlank { "a friend" }}"
             else -> tx.category
         },
@@ -100,7 +102,7 @@ fun ActivityScreen(
     // Debts do not expire at the end of the month, so they are listed from every month
     val inScope = remember(all, month, owedView) {
         when {
-            owedView -> all.filter { it.isClaim && !it.isSettled }
+            owedView -> all.owed()
             month == "all" -> all
             else -> all.filter { it.date.startsWith(month) }
         }
@@ -112,7 +114,7 @@ fun ActivityScreen(
                 (filter.kind != ActivityFilter.MONEY_IN || tx.isIncome) &&
                 (filter.service.isEmpty() || ServiceBrands.of(tx).id == filter.service) &&
                 (filter.category.isEmpty() || tx.category.equals(filter.category, true)) &&
-                (q.isEmpty() || listOf(tx.title, tx.note, tx.category, tx.method, tx.claimRecipient).any { it.contains(q, true) } ||
+                (q.isEmpty() || (listOf(tx.title, tx.note, tx.category, tx.method, tx.claimRecipient) + tx.shares.map { it.name }).any { it.contains(q, true) } ||
                     MoneyInput.format(tx.amount).startsWith(q))
         }.newestFirst()
     }
@@ -173,7 +175,7 @@ fun ActivityScreen(
                             Text("Nothing matches", style = MaterialTheme.typography.titleMedium)
                             OutlinedButton(onClick = { onFilter(ActivityFilter()) }) { Text("Clear filters") }
                         }
-                    owedView -> EmptyState(Icons.Outlined.VolunteerActivism, "Nobody owes you", "Turn on \"Bought for someone\" when you add an entry to track it here.")
+                    owedView -> EmptyState(Icons.Outlined.VolunteerActivism, "Nobody owes you", "Choose \"Split it\" or \"A friend\" when you add an entry to track it here.")
                     else -> EmptyState(Icons.Outlined.ReceiptLong, "No entries in ${formatDisplayMonth(month)}", "Add what you spend, or scan a receipt.", actionLabel = "Add entry", onAction = onAdd)
                 }
             }
@@ -196,7 +198,7 @@ fun ActivityScreen(
         } else {
             shown.groupBy { it.date }.forEach { (date, txs) ->
                 item(key = "day_$date") {
-                    val spent = txs.filter { it.countsAsSpend }.sumOf { it.amount }
+                    val spent = txs.sumOf { it.spent }
                     Row(Modifier.padding(start = Space.xl, end = Space.xl + Space.sm, top = Space.xl, bottom = Space.sm)) {
                         Text(dayHeading(date, today), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         if (spent > 0) Text(formatRMExact(spent), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

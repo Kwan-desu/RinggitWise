@@ -43,8 +43,12 @@ Sample data.
 - One daily spending chart, plus ranked lists of categories and payment methods. Custom categories keep their own icon and colour.
 - Refunds, money in and transfers don't count as spending.
 
-### 3. Tolong Beli claims
-- Tag what you paid for family or friends, share the total over WhatsApp, and mark it as paid back.
+### 3. Split bills and Tolong Beli claims
+- **Split bill:** share one payment with friends, evenly or by amount. Only your share counts as spending, and the payment stays one entry with one receipt.
+- **Tolong Beli:** tag what you paid for family or friends. It counts as your spending until they pay you back.
+- Ask each person to pay over WhatsApp, and mark them as paid back one by one.
+
+<img src="docs/screenshots/split-and-limits.webp" width="720" alt="Splitting a bill with three friends, its receipt, and category limits on Home" />
 
 ### 4. Smart Scan and payment notifications
 - **Smart Scan:** camera, gallery, PDF or pasted text. Pictures and text can be read on the phone. PDFs need your own Gemini key.
@@ -52,7 +56,8 @@ Sample data.
 - **Payment notifications (opt-in, read on the phone):** finds payments in notifications from Samsung Wallet, Google Wallet, Malaysian eWallets and banks. They can be saved automatically or wait for you to check them. One payment reported by both a wallet and a bank is saved once.
 - **Automation:** save a payment from Samsung Modes and Routines, Tasker, MacroDroid, the app shortcut or the share menu.
 
-### 5. Bills and savings goals
+### 5. Limits, bills and savings goals
+- **Category limits:** set the most you want to spend on a category each month, such as RM 400 for Mamak & Dining. You get an alert at 80% and at the limit, also when a payment is saved in the background.
 - Reminders for recurring bills. A missed bill stays overdue until you mark it as paid.
 - Progress towards each savings goal.
 
