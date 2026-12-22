@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.ringgitwise.app.ui.theme.LocalPackLook
 import com.ringgitwise.app.ui.theme.LocalSeason
 import com.ringgitwise.app.data.*
 import kotlinx.coroutines.launch
@@ -195,11 +197,28 @@ fun RinggitWiseApp(
             Box(Modifier.fillMaxSize().background(scrim.copy(alpha = wallpaperDim)))
         }
         val season = LocalSeason.current
-        if (season != null && tab == Tab.HOME && screen == SubScreen.NONE) FestiveSky(season, Modifier.fillMaxSize())
-        CompositionLocalProvider(LocalIsWallpaperActive provides (wallpaper != null), LocalCardAlpha provides cardAlpha) {
+        val look = LocalPackLook.current
+        // The lead character's picture stands in for a wallpaper, if there is no wallpaper
+        val leadPicture = if (wallpaper == null) look?.imageOf(look.lead) else null
+        if (leadPicture != null) {
+            Image(leadPicture, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+            val onDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to MaterialTheme.colorScheme.background.copy(alpha = if (onDark) 0.62f else 0.7f),
+                    0.45f to MaterialTheme.colorScheme.background.copy(alpha = if (onDark) 0.84f else 0.86f),
+                    1f to MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
+                )
+            ))
+        }
+        val home = tab == Tab.HOME && screen == SubScreen.NONE
+        if (look != null && home) CharacterSky(look.lead, Modifier.fillMaxSize())
+        else if (season != null && home) FestiveSky(season, Modifier.fillMaxSize())
+        val behind = wallpaper != null || leadPicture != null
+        CompositionLocalProvider(LocalIsWallpaperActive provides behind, LocalCardAlpha provides if (wallpaper != null) cardAlpha else 0.72f) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
-                containerColor = if (wallpaper != null || season != null) Color.Transparent else MaterialTheme.colorScheme.background,
+                containerColor = if (behind || season != null || look != null) Color.Transparent else MaterialTheme.colorScheme.background,
                 topBar = {
                     if (screen != SubScreen.NONE) {
                         SubScreenTopBar(screen.title, onBack = { screen = SubScreen.NONE })

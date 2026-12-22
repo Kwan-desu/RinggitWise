@@ -132,24 +132,30 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
-internal fun colorSchemeFor(mode: AppThemeMode, season: Season?): ColorScheme {
+internal fun colorSchemeFor(mode: AppThemeMode, season: Season?, character: PackCharacter? = null): ColorScheme {
     val base = when (mode) {
         AppThemeMode.DARK -> DarkColorScheme
         AppThemeMode.LIGHT -> LightColorScheme
         AppThemeMode.LIGHT_GREY -> LightGreyColorScheme
     }
-    return season?.applyTo(base, isDark = mode == AppThemeMode.DARK) ?: base
+    val isDark = mode == AppThemeMode.DARK
+    return character?.applyTo(base, isDark) ?: season?.applyTo(base, isDark) ?: base
 }
 
-/** Banknote teal on OLED black, with Light and Light Grey alternatives, dressed up for a festival if asked. */
+/**
+ * Banknote teal on OLED black, with Light and Light Grey alternatives, dressed up for a festival
+ * or in a theme pack's colours if asked. A theme pack takes over from the festival.
+ */
 @Composable
 fun RinggitWiseTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
     season: Season? = null,
+    look: PackLook? = null,
     content: @Composable () -> Unit
 ) {
-    val scheme = remember(themeMode, season) { colorSchemeFor(themeMode, season) }
-    CompositionLocalProvider(LocalSeason provides season) {
+    val festival = if (look != null) null else season
+    val scheme = remember(themeMode, festival, look?.lead) { colorSchemeFor(themeMode, festival, look?.lead) }
+    CompositionLocalProvider(LocalSeason provides festival, LocalPackLook provides look) {
         MaterialTheme(
             colorScheme = scheme,
             typography = Typography,

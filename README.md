@@ -59,6 +59,9 @@ Sample data.
 ### 6. Look, backup and updates
 - Dark, light and system themes, and a home-screen widget.
 - Seasonal themes for Chinese New Year, Christmas, Hari Raya and Deepavali, with moving decorations. They come on by themselves near each festival, or you can choose in Settings, Appearance.
+- A Wuthering Waves theme pack with Jinhsi, Changli, Camellya, Shorekeeper, Carlotta and Yinlin. Each spending card shows a different character, and the one you pick as main character colours the whole app. Add your own pictures of them from a folder, see [theme-packs](theme-packs/wuthering-waves/README.md).
+
+<img src="docs/screenshots/theme-pack.webp" width="820" alt="Home with Jinhsi's card, theme pack settings, and the cards of five other characters" />
 - Export to CSV, or back up and restore. Restoring can be undone.
 - Checks GitHub Releases for new versions.
 
@@ -110,6 +113,8 @@ The generated APK is written to `native-android/app/build/outputs/apk/debug/app-
 ## Trademarks
 
 Bank and eWallet names and logos belong to their owners. RinggitWise uses them only to show which service a payment came from. It is not affiliated with or endorsed by any of them.
+
+Wuthering Waves and its characters belong to Kuro Games. The theme pack is unofficial fan work: its colours and drawings are made for RinggitWise, and it doesn't include any art from the game.
 
 ---
 

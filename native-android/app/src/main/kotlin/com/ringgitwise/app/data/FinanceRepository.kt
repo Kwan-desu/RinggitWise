@@ -7,6 +7,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.ringgitwise.app.ui.theme.Season
+import com.ringgitwise.app.ui.theme.ThemePack
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.ringgitwise.app.notification.AutoCaptureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -131,6 +134,22 @@ class FinanceRepository(private val context: Context) {
     private val _seasonalTheme = MutableStateFlow(Season.startingSetting(prefs.getString("season_setting", null), prefs.getString("seasonal_theme", null)))
     val seasonalTheme: StateFlow<String> = _seasonalTheme.asStateFlow()
 
+    // Theme pack: characters on the cards and their colours across the app. Takes over from the season.
+    private val _themePackOn = MutableStateFlow(prefs.getBoolean("theme_pack_on", false))
+    val themePackOn: StateFlow<Boolean> = _themePackOn.asStateFlow()
+    private val _themePackLead = MutableStateFlow(prefs.getString("theme_pack_lead", null))
+    /** Id of the character who sets the colours, or null for the first. */
+    val themePackLead: StateFlow<String?> = _themePackLead.asStateFlow()
+    private val _themePack = MutableStateFlow(ThemePackStore.load(context))
+    val themePack: StateFlow<ThemePack> = _themePack.asStateFlow()
+    private val _themePackPictures = MutableStateFlow(ThemePackStore.pictures(context, _themePack.value))
+    /** Ids of the characters that have a picture. */
+    val themePackPictures: StateFlow<Set<String>> = _themePackPictures.asStateFlow()
+    private val _themePackImages = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    /** The pictures, ready to draw, while the theme pack is on. */
+    val themePackImages: StateFlow<Map<String, ImageBitmap>> = _themePackImages.asStateFlow()
+    private var themePackLoading: kotlinx.coroutines.Job? = null
+
     // Bill due-date reminder notifications
     private val _billRemindersEnabled = MutableStateFlow(prefs.getBoolean("bill_reminders_enabled", true))
     val billRemindersEnabled: StateFlow<Boolean> = _billRemindersEnabled.asStateFlow()
@@ -160,6 +179,8 @@ class FinanceRepository(private val context: Context) {
     }
 
     init {
+        // Started before the first screen is drawn, so the cards don't change once it is
+        reloadThemePackImages()
         loadData()
         loadBillsAndGoals()
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
@@ -708,6 +729,52 @@ class FinanceRepository(private val context: Context) {
         prefs.edit().putString("season_setting", key).apply()
     }
 
+    fun setThemePackOn(on: Boolean) {
+        _themePackOn.value = on
+        prefs.edit().putBoolean("theme_pack_on", on).apply()
+        reloadThemePackImages()
+    }
+
+    fun setThemePackLead(id: String) {
+        _themePackLead.value = id
+        prefs.edit().putString("theme_pack_lead", id).apply()
+    }
+
+    /** Copies character pictures from a folder the user picked. */
+    suspend fun importThemePack(folder: Uri): Result<ImportedPack> = withContext(Dispatchers.IO) {
+        runCatching { ThemePackStore.import(context, folder) { loadSafeBitmapFromUri(it, ThemePackStore.PICTURE_SIZE) } }
+            .also { refreshThemePack() }
+    }
+
+    fun removeThemePackPictures() {
+        ThemePackStore.clear(context)
+        refreshThemePack()
+    }
+
+    private fun refreshThemePack() {
+        _themePack.value = ThemePackStore.load(context)
+        _themePackPictures.value = ThemePackStore.pictures(context, _themePack.value)
+        reloadThemePackImages()
+    }
+
+    private fun reloadThemePackImages() {
+        themePackLoading?.cancel()
+        val pack = _themePack.value
+        val ids = _themePackPictures.value
+        if (!_themePackOn.value || ids.isEmpty()) {
+            _themePackImages.value = emptyMap()
+            return
+        }
+        themePackLoading = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            val loaded = pack.characters.filter { it.id in ids }.mapNotNull { character ->
+                loadSafeBitmap(ThemePackStore.picture(context, character.id), ThemePackStore.PICTURE_SIZE)
+                    ?.also { it.prepareToDraw() }?.let { character.id to it.asImageBitmap() }
+            }.toMap()
+            kotlinx.coroutines.yield()
+            _themePackImages.value = loaded
+        }
+    }
+
     fun setBillRemindersEnabled(enabled: Boolean) {
         _billRemindersEnabled.value = enabled
         prefs.edit().putBoolean("bill_reminders_enabled", enabled).apply()
@@ -804,7 +871,9 @@ class FinanceRepository(private val context: Context) {
             customCategories = _customCategories.value,
             duitNowInfo = _userDuitNowInfo.value,
             themeMode = _themeMode.value,
-            seasonalTheme = _seasonalTheme.value
+            seasonalTheme = _seasonalTheme.value,
+            themePackOn = _themePackOn.value,
+            themePackLead = _themePackLead.value
         )
         return backupJson.encodeToString(bundle)
     }
@@ -842,6 +911,8 @@ class FinanceRepository(private val context: Context) {
         bundle.duitNowInfo?.let(::setDuitNowInfo)
         bundle.themeMode?.let(::setThemeMode)
         bundle.seasonalTheme?.let(::setSeasonalTheme)
+        bundle.themePackOn?.let(::setThemePackOn)
+        bundle.themePackLead?.let(::setThemePackLead)
     }
 }
 

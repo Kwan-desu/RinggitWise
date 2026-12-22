@@ -54,31 +54,7 @@ enum class Season(
 
     val heroInk: Color get() = Color(0xFFFFF8EC)
 
-    fun applyTo(base: ColorScheme, isDark: Boolean): ColorScheme {
-        val accent = if (isDark) dark else light
-        val wash = if (isDark) 0.09f else 0.11f
-        fun Color.washed(amount: Float = wash) = lerp(this, accent.tint, amount)
-        // Dark keeps its true black background, only the cards on it take on colour
-        val page = if (isDark) 0f else wash
-        return base.copy(
-            primary = accent.primary,
-            onPrimary = accent.onPrimary,
-            primaryContainer = accent.container,
-            onPrimaryContainer = accent.onContainer,
-            secondaryContainer = base.secondaryContainer.washed(wash * 2),
-            background = base.background.washed(page),
-            surface = base.surface.washed(page),
-            surfaceVariant = base.surfaceVariant.washed(),
-            surfaceContainerLowest = base.surfaceContainerLowest.washed(wash / 3),
-            surfaceContainerLow = base.surfaceContainerLow.washed(wash / 3),
-            surfaceContainer = base.surfaceContainer.washed(if (isDark) wash else wash / 4),
-            surfaceContainerHigh = base.surfaceContainerHigh.washed(if (isDark) wash else wash / 4),
-            surfaceContainerHighest = base.surfaceContainerHighest.washed(),
-            surfaceBright = base.surfaceBright.washed(),
-            surfaceDim = base.surfaceDim.washed(),
-            outlineVariant = base.outlineVariant.washed(wash * 2)
-        )
-    }
+    fun applyTo(base: ColorScheme, isDark: Boolean): ColorScheme = base.withAccent(if (isDark) dark else light, isDark)
 
     companion object {
         const val OFF = "off"
@@ -97,6 +73,33 @@ enum class Season(
         /** The theme picked by hand, or null. */
         fun of(key: String?): Season? = entries.find { it.key == key }
     }
+}
+
+/** Lends an accent to a scheme, washing its neutral surfaces lightly with the accent's tint. */
+internal fun ColorScheme.withAccent(accent: SeasonAccent, isDark: Boolean): ColorScheme {
+    val base = this
+    val wash = if (isDark) 0.09f else 0.11f
+    fun Color.washed(amount: Float = wash) = lerp(this, accent.tint, amount)
+    // Dark keeps its true black background, only the cards on it take on colour
+    val page = if (isDark) 0f else wash
+    return base.copy(
+        primary = accent.primary,
+        onPrimary = accent.onPrimary,
+        primaryContainer = accent.container,
+        onPrimaryContainer = accent.onContainer,
+        secondaryContainer = base.secondaryContainer.washed(wash * 2),
+        background = base.background.washed(page),
+        surface = base.surface.washed(page),
+        surfaceVariant = base.surfaceVariant.washed(),
+        surfaceContainerLowest = base.surfaceContainerLowest.washed(wash / 3),
+        surfaceContainerLow = base.surfaceContainerLow.washed(wash / 3),
+        surfaceContainer = base.surfaceContainer.washed(if (isDark) wash else wash / 4),
+        surfaceContainerHigh = base.surfaceContainerHigh.washed(if (isDark) wash else wash / 4),
+        surfaceContainerHighest = base.surfaceContainerHighest.washed(),
+        surfaceBright = base.surfaceBright.washed(),
+        surfaceDim = base.surfaceDim.washed(),
+        outlineVariant = base.outlineVariant.washed(wash * 2)
+    )
 }
 
 /** The festive look in use, or null. */

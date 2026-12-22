@@ -41,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ringgitwise.app.data.*
+import com.ringgitwise.app.ui.theme.LocalPackLook
 import com.ringgitwise.app.ui.theme.LocalSeason
+import com.ringgitwise.app.ui.theme.PackCharacter
 import com.ringgitwise.app.ui.theme.Warning
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
@@ -52,8 +54,8 @@ import kotlinx.coroutines.launch
 fun budgetColor(fraction: Float): Color = when {
     fraction > 1f -> adaptiveDangerColor()
     fraction >= 0.75f -> adaptiveWarningColor()
-    // A festive accent can be red or gold, which would look like a warning
-    LocalSeason.current != null -> adaptiveSuccessColor()
+    // A festive or character accent can be red or gold, which would look like a warning
+    LocalSeason.current != null || LocalPackLook.current != null -> adaptiveSuccessColor()
     else -> MaterialTheme.colorScheme.primary
 }
 
@@ -245,7 +247,7 @@ private fun SpendingDeck(
     fun Card(page: Int, modifier: Modifier, barFill: () -> Float, front: Boolean) {
         if (page == 0) MonthHero(month, today, total, services.sumOf { it.payments }, budget, todaySpent, onEditBudget, modifier, barFill)
         else services.getOrNull(page - 1)?.let { service ->
-            ServiceHero(service, month, today, total, modifier, barFill) {
+            ServiceHero(service, page, month, today, total, modifier, barFill) {
                 if (front) onOpenService(service.brand) else scope.launch { pager.animateScrollToPage(page) }
             }
         }
@@ -329,25 +331,38 @@ private fun SpendingDeck(
 @Composable
 private fun MonthHero(month: String, today: String, spent: Double, count: Int, budget: Double, todaySpent: Double, onEditBudget: () -> Unit, modifier: Modifier, barFill: () -> Float) {
     val season = LocalSeason.current
-    val ink = season?.heroInk ?: MaterialTheme.colorScheme.onPrimaryContainer
-    // The festive card is deep in colour even in light mode
-    val overColor = if (season != null) Color(0xFFFFB4AB) else adaptiveDangerColor()
+    val look = LocalPackLook.current
+    val character = look?.characterFor(0)
+    val ink = season?.heroInk ?: character?.ink ?: MaterialTheme.colorScheme.onPrimaryContainer
+    // The festive and character cards are deep in colour even in light mode
+    val deep = season != null || character != null
+    val overColor = if (deep) Color(0xFFFFB4AB) else adaptiveDangerColor()
     val fraction = if (budget > 0) (spent / budget).toFloat() else 0f
     val left = budget - spent
     val barColor = when {
         fraction < 0.75f -> ink
-        season == null -> budgetColor(fraction)
+        !deep -> budgetColor(fraction)
         fraction > 1f -> overColor
         else -> Warning
     }
     // Solid even over a wallpaper, or the cards behind would show through
-    val backdrop = if (season != null) Modifier.festiveCard(season, rememberFestiveTime()) else Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-    HeroCard(backdrop, season?.heroAccent ?: ink, modifier) {
-        if (season != null) Text(
+    val backdrop = when {
+        character != null -> Modifier.characterCard(character, look.imageOf(character), rememberFestiveTime(), HERO_ART_SCALE, showArt = look.showsArt(character))
+        season != null -> Modifier.festiveCard(season, rememberFestiveTime())
+        else -> Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+    }
+    val artRoom = when {
+        character != null -> if (look.showsArt(character)) Modifier.padding(end = CharacterArtWidth) else Modifier
+        season != null -> Modifier.padding(end = FestiveArtWidth)
+        else -> Modifier
+    }
+    HeroCard(backdrop, season?.heroAccent ?: character?.accent ?: ink, modifier) {
+        if (character != null) CharacterName(character, artRoom)
+        else if (season != null) Text(
             season.greeting, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = season.heroAccent,
-            modifier = Modifier.padding(end = FestiveArtWidth)
+            modifier = artRoom
         )
-        HeroTitle(if (season != null) Modifier.padding(end = FestiveArtWidth) else Modifier) { Text(if (month == "all") "Spent in total" else "Spent in ${formatDisplayMonth(month)}", style = MaterialTheme.typography.titleSmall, color = ink) }
+        HeroTitle(artRoom) { Text(if (month == "all") "Spent in total" else "Spent in ${formatDisplayMonth(month)}", style = MaterialTheme.typography.titleSmall, color = ink) }
         MoneyText(spent, MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold), color = ink)
         if (month == "all") {
             HeroLine { Text(payments(count), style = MaterialTheme.typography.titleSmall, color = ink) }
@@ -378,12 +393,18 @@ private fun MonthHero(month: String, today: String, spent: Double, count: Int, b
 }
 
 @Composable
-private fun ServiceHero(service: ServiceSpend, month: String, today: String, total: Double, modifier: Modifier, barFill: () -> Float, onOpen: () -> Unit) {
-    val ink = service.brand.onColor
+private fun ServiceHero(service: ServiceSpend, card: Int, month: String, today: String, total: Double, modifier: Modifier, barFill: () -> Float, onOpen: () -> Unit) {
+    val look = LocalPackLook.current
+    val character = look?.characterFor(card)
+    val ink = character?.ink ?: service.brand.onColor
     val share = if (total > 0) (service.amount / total).toFloat() else 0f
     val percent = (share * 100).roundToInt()
-    HeroCard(Modifier.background(service.brand.color), ink, modifier, onOpen) {
-        HeroTitle {
+    val backdrop = if (character != null) Modifier.characterCard(character, look.imageOf(character), rememberFestiveTime(), HERO_ART_SCALE, showArt = look.showsArt(character))
+        else Modifier.background(service.brand.color)
+    val artRoom = if (character != null && look.showsArt(character)) Modifier.padding(end = CharacterArtWidth) else Modifier
+    HeroCard(backdrop, character?.accent ?: ink, modifier, onOpen) {
+        if (character != null) CharacterName(character, artRoom)
+        HeroTitle(artRoom) {
             ServiceMark(service.brand, size = 28.dp)
             Text(service.brand.name, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
@@ -398,6 +419,17 @@ private fun ServiceHero(service: ServiceSpend, month: String, today: String, tot
         }
         val average = "Average payment" to formatRMExact(service.amount / service.payments)
         HeroFacts(if (month == today.take(7)) listOf("Today" to formatRMExact(service.today), average) else if (month == "all") emptyList() else listOf(average), ink)
+    }
+}
+
+/** The drawn decorations are a little smaller on Home, so they stay clear of the amount. */
+private const val HERO_ART_SCALE = 0.8f
+
+@Composable
+private fun CharacterName(character: PackCharacter, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(character.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = character.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (character.subtitle.isNotEmpty()) Text(character.subtitle, style = MaterialTheme.typography.labelMedium, color = character.ink.copy(alpha = 0.75f), maxLines = 1)
     }
 }
 

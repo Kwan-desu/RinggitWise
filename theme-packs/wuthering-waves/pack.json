@@ -1,0 +1,11 @@
+{
+    "name": "Wuthering Waves",
+    "characters": [
+        { "id": "jinhsi", "name": "Jinhsi", "subtitle": "Spectro", "motif": "halo", "deep": "#22406B", "deeper": "#0E1E38", "accent": "#F4D58D" },
+        { "id": "changli", "name": "Changli", "subtitle": "Fusion", "motif": "embers", "deep": "#8C1C24", "deeper": "#3A0910", "accent": "#FFB870" },
+        { "id": "camellya", "name": "Camellya", "subtitle": "Havoc", "motif": "camellia", "deep": "#3A1426", "deeper": "#10060C", "accent": "#FF7A90" },
+        { "id": "shorekeeper", "name": "Shorekeeper", "subtitle": "Spectro", "motif": "butterflies", "deep": "#26306E", "deeper": "#0B1033", "accent": "#B7CCFF" },
+        { "id": "carlotta", "name": "Carlotta", "subtitle": "Glacio", "motif": "crystals", "deep": "#24506E", "deeper": "#12304A", "accent": "#D6F1FF" },
+        { "id": "yinlin", "name": "Yinlin", "subtitle": "Electro", "motif": "lightning", "deep": "#57206E", "deeper": "#210B30", "accent": "#E2A8FF" }
+    ]
+}
